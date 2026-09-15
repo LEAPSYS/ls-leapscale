@@ -1,25 +1,25 @@
 import axios from 'axios';
 
-const backendApiClient = axios.create({
-    baseURL: import.meta.env.VITE_BACKEND_BASE_URL,
-    timeout: 30000,
-    headers: {
-        'Content-Type': 'application/json'
-    }
-});
+// const backendApiClient = axios.create({
+//     baseURL: import.meta.env.VITE_BACKEND_BASE_URL,
+//     timeout: 30000,
+//     headers: {
+//         'Content-Type': 'application/json'
+//     }
+// });
 
-backendApiClient.interceptors.request.use(
-    (config) => {
-        const token = localStorage.getItem('access_token');
-        if (!config.url.includes('/auth/login')) {
-            if (token) {
-                config.headers.Authorization = `Bearer ${token}`;
-            }
-        }
-        return config;
-    },
-    (error) => Promise.reject(error)
-);
+// backendApiClient.interceptors.request.use(
+//     (config) => {
+//         const token = localStorage.getItem('access_token');
+//         if (!config.url.includes('/auth/login')) {
+//             if (token) {
+//                 config.headers.Authorization = `Bearer ${token}`;
+//            
+//         }
+//         return config;
+//     },
+//     (error) => Promise.reject(error)
+// );
 
 // backendApiClient.interceptors.response.use(
 //   (response) => response,
@@ -72,11 +72,7 @@ orbitApiClient.interceptors.response.use(
     async (error) => {
         const originalRequest = error.config;
 
-        if (
-            error.response?.status === 401 &&
-            !originalRequest._retry &&
-            !originalRequest.url.includes('/auth/v1/refresh')
-        ) {
+        if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url.includes('/auth/v1/refresh')) {
             const refreshToken = localStorage.getItem('refresh_token');
             if (!refreshToken) {
                 return Promise.reject(error);
@@ -127,4 +123,4 @@ orbitApiClient.interceptors.response.use(
     }
 );
 
-export default { backendApiClient, orbitApiClient };
+export default { orbitApiClient };

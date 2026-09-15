@@ -48,77 +48,17 @@ const loginWithQrSessionKey = async (deviceSessionKey) => {
     });
 };
 
-const getWorkStations = async (hwId) => {
-    const token = getAccessToken();
-    const response = await apiClient.orbitApiClient.post(
-        `/api/hmi/v1/get-workstations`,
-        {
-            hwId: hwId
-        },
-        {
-            headers: {
-                Authorization: `Bearer ${token}`
-            }
-        }
-    );
-    return response;
-};
-
-const getWorkOrders = async (hwId, workstation) => {
-    const token = getAccessToken();
-    const response = await apiClient.orbitApiClient.post(
-        `/api/hmi/v1/get-work-orders`,
-        {
-            hwId: hwId
-        },
-        {
-            headers: {
-                Authorization: `Bearer ${token}`
-            }
-        }
-    );
-    return response;
-};
-
 const getHmiData = async (params) => {
     return await apiClient.orbitApiClient.post('/api/hmi/v1/get-hmi-data', params);
 };
 
-//to be validated
-
-const getUsers = async () => {
-    const response = await apiClient.backendApiClient.get('/users');
-    return response.data;
-};
-
-const getUserById = async (id) => {
-    const response = await apiClient.backendApiClient.get(`/users/${id}`);
-    return response.data;
-};
-
-const createUser = async (data) => {
-    const response = await apiClient.backendApiClient.post('/users', data);
-    return response.data;
-};
-
-const getIngredients = async (workOrderId) => {
-    const response = await apiClient.orbitApiClient.get(`/api/v1/ingredients/${workOrderId}`);
-    return response.data;
-};
-
 export default {
     getHmiData,
-    getWorkOrders,
-    getWorkStations,
     loginWithQrSessionKey,
     getDeviceSessionQr,
     getAllDeviceUsers,
-    getUsers,
-    getUserById,
-    createUser,
     loginWithPin,
     logout,
     storeTokens,
-    activateHmi,
-    getIngredients
+    activateHmi
 };
