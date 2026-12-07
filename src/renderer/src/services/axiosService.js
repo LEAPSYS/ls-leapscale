@@ -48,10 +48,12 @@ orbitApiClient.interceptors.request.use(
         if (tenantId) {
             config.headers['X-Tenant-Id'] = tenantId;
         }
-        if (!config.url.includes('/auth/login') && !config.url.includes('/pin-login')) {
-            if (token) {
-                config.headers.Authorization = `Bearer ${token}`;
-            }
+        const isPublicAuthEndpoint =
+            config.url.includes('/auth/login') ||
+            config.url.includes('/pin-login') ||
+            config.url.includes('/hmi-users');
+        if (!isPublicAuthEndpoint && token) {
+            config.headers.Authorization = `Bearer ${token}`;
         }
         return config;
     },

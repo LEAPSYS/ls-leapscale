@@ -29,6 +29,22 @@ html {
     padding: 0.8rem;
 }
 
+header .p-toolbar .p-button {
+    border-radius: 4px;
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(0, 0, 0, 0.08) 100%);
+    box-shadow:
+        0 4px 0 rgba(0, 0, 0, 0.28),
+        0 5px 8px rgba(0, 0, 0, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    transform: translateY(0);
+    transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+header .p-toolbar .p-button:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.28);
+}
+
 .wo-items-table .p-datatable-thead > tr > th,
 .wo-items-table .p-datatable-tbody > tr > td {
     font-size: 1rem;

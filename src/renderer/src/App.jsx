@@ -145,6 +145,7 @@ export default function App() {
     };
 
     const onSelectTenant = (tenant) => {
+        apiService.logout();
         apiService.setTenant(tenant);
         setSelectedTenant(tenant);
         setRoute('login');
