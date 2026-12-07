@@ -267,6 +267,7 @@ export default function App() {
         if (window.api?.onLicenseStatusChanged) {
             window.api.onLicenseStatusChanged((status) => {
                 if (!status?.valid) {
+                    apiService.logout();
                     setActivated(false);
                     setActivationStatus(0);
                     setLicenseState('ERROR');

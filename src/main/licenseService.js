@@ -296,6 +296,7 @@ export function startPeriodicVerification(onInvalidated) {
     if (verifyTimer) {
         clearInterval(verifyTimer);
     }
+    const intervalMs = Number(process.env.LICENSE_VERIFY_INTERVAL_MS) || 30 * 60 * 1000;
     verifyTimer = setInterval(async () => {
         const token = await readLocalLicenseKey();
         if (!token) return;
@@ -303,7 +304,7 @@ export function startPeriodicVerification(onInvalidated) {
         if (!status.valid && typeof onInvalidated === 'function') {
             onInvalidated(status);
         }
-    }, 30 * 60 * 1000);
+    }, intervalMs);
 }
 
 export function stopPeriodicVerification() {
