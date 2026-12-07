@@ -34,7 +34,7 @@ import axios from 'axios';
 // );
 
 const orbitApiClient = axios.create({
-    baseURL: import.meta.env.VITE_ORBIT_BASE_URL,
+    baseURL: import.meta.env.VITE_BASE_URL,
     timeout: 30000,
     headers: {
         'Content-Type': 'application/json'

@@ -16,20 +16,14 @@ const getAccessToken = () => {
     return localStorage.getItem('access_token');
 };
 
-const activateHmi = async (hwId) => {
-    return await apiClient.orbitApiClient.post('/api/hmi/v1/activate-device', {
-        hwId: hwId
-    });
-};
-
 const getAllDeviceUsers = async (hwId) => {
-    return await apiClient.orbitApiClient.post(`/api/hmi/v1/get-all-device-users`, {
+    return await apiClient.orbitApiClient.post(`/hmi/api/hmi/v1/get-all-device-users`, {
         hwId: hwId
     });
 };
 
 const loginWithPin = async (hwId, username, pin) => {
-    return await apiClient.orbitApiClient.post(`/api/auth/v1/login-with-pin`, {
+    return await apiClient.orbitApiClient.post(`/auth/api/auth/v1/login-with-pin`, {
         hwId: hwId,
         username: username,
         pin: pin
@@ -37,19 +31,19 @@ const loginWithPin = async (hwId, username, pin) => {
 };
 
 const getDeviceSessionQr = async (hwId) => {
-    return await apiClient.orbitApiClient.post(`/api/hmi/v1/generate-login-qr`, {
+    return await apiClient.orbitApiClient.post(`/hmi/api/hmi/v1/generate-login-qr`, {
         hwId: hwId
     });
 };
 
 const loginWithQrSessionKey = async (deviceSessionKey) => {
-    return await apiClient.orbitApiClient.post(`/api/auth/v1/login-with-qr-session-key`, {
+    return await apiClient.orbitApiClient.post(`/auth/api/auth/v1/login-with-qr-session-key`, {
         sessionKey: deviceSessionKey
     });
 };
 
 const getHmiData = async (params) => {
-    return await apiClient.orbitApiClient.post('/api/hmi/v1/get-hmi-data', params);
+    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/get-hmi-data', params);
 };
 
 export default {
@@ -59,6 +53,5 @@ export default {
     getAllDeviceUsers,
     loginWithPin,
     logout,
-    storeTokens,
-    activateHmi
+    storeTokens
 };

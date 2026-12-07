@@ -28,6 +28,8 @@ export default function App() {
     const [activationStatus, setActivationStatus] = useState(0);
     const [activationMessage, setActivationMessage] = useState('');
     const [activated, setActivated] = useState(false);
+    const [licenseState, setLicenseState] = useState('CHECKING'); // 'CHECKING' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'ERROR'
+    const [requestCode, setRequestCode] = useState('');
     const [networkConnected, setNetworkConnected] = useState(false);
 
     window.addEventListener('online', () => {
@@ -63,36 +65,72 @@ export default function App() {
         }
     };
 
+    const applyApprovedLicense = (licenseStatus) => {
+        setHwCode(licenseStatus?.machineId || hwId);
+        setActivationStatus(1);
+        setActivationMessage('Active');
+        setActivated(true);
+        setLicenseState('APPROVED');
+    };
+
     const handleActivate = async () => {
         try {
             setActivationStatus(0);
             setActivationMessage('');
             setActivated(false);
+            setLicenseState('CHECKING');
             setSyncing(true);
-            await apiService
-                .activateHmi(hwId)
-                .then((result) => {
-                    console.log(result.data);
-                    setHwCode(result.data?.hwCode);
-                    setActivationStatus(result.data?.activationStatus);
-                    setActivationMessage(result.data?.message || '');
 
-                    if (result.data?.activationStatus === 1) {
-                        setActivated(true);
-                    }
-                    setTimeout(() => setSyncing(false), 2000);
-                })
-                .catch((err) => {
-                    console.log(err);
-                    setTimeout(() => setSyncing(false), 2000);
-                });
-            console.log('activation clicked');
-        } catch (error) {
-            setActivated(false);
-            if (!err.response) {
-                //If Backend server is down or unreachable
-                setActivated(false);
+            const status = await window.api.licenseGetStatus();
+            if (status?.valid) {
+                applyApprovedLicense(status);
+                return;
             }
+
+            const req = await window.api.licenseRequestActivation();
+            if (req?.status === 'APPROVED' && req.licenseStatus?.valid) {
+                applyApprovedLicense(req.licenseStatus);
+            } else if (req?.status === 'PENDING') {
+                setRequestCode(req.requestCode || '');
+                setLicenseState('PENDING');
+                setActivationMessage('Waiting for administrator approval in Ark License Service.');
+            } else if (req?.status === 'REJECTED') {
+                setRequestCode(req.requestCode || '');
+                setLicenseState('REJECTED');
+                setActivationMessage(req.reason || 'Activation request was rejected.');
+            } else {
+                setLicenseState('ERROR');
+                setActivationMessage(req?.reason || 'Unable to request license activation.');
+            }
+        } catch (err) {
+            console.error('License activation error:', err);
+            setActivated(false);
+            setLicenseState('ERROR');
+            setActivationMessage(err?.message || 'Unable to reach Ark License Service.');
+        } finally {
+            setSyncing(false);
+        }
+    };
+
+    const handlePollLicense = async () => {
+        try {
+            const res = await window.api.licensePollStatus();
+            if (res?.status === 'APPROVED' && res.licenseStatus?.valid) {
+                applyApprovedLicense(res.licenseStatus);
+            } else if (res?.status === 'REJECTED') {
+                setLicenseState('REJECTED');
+                setActivationMessage(res.reason || 'Activation request was rejected.');
+            } else if (res?.status === 'PENDING') {
+                if (res.requestCode) setRequestCode(res.requestCode);
+                setLicenseState('PENDING');
+            } else if (res?.status === 'NOT_FOUND') {
+                await handleActivate();
+            } else if (res?.status === 'ERROR') {
+                setLicenseState('ERROR');
+                setActivationMessage(res.reason || 'License verification failed.');
+            }
+        } catch (err) {
+            console.warn('License poll error:', err?.message);
         }
     };
 
@@ -217,6 +255,18 @@ export default function App() {
                 setMangingStatus(data);
             });
         }
+
+        if (window.api?.onLicenseStatusChanged) {
+            window.api.onLicenseStatusChanged((status) => {
+                if (!status?.valid) {
+                    setActivated(false);
+                    setActivationStatus(0);
+                    setLicenseState('ERROR');
+                    setActivationMessage(status?.reason || 'License invalidated');
+                    setRoute('activate');
+                }
+            });
+        }
     }, []);
 
     useEffect(() => {
@@ -228,7 +278,18 @@ export default function App() {
     return (
         <>
             <div className="flex flex-column h-screen">
-                {route === 'activate' && <Activation onProceed={onProceedFromActivate} isActive={activated} onActivate={handleActivate} activationMessage={activationMessage} />}
+                {route === 'activate' && (
+                    <Activation
+                        onProceed={onProceedFromActivate}
+                        isActive={activated}
+                        onActivate={handleActivate}
+                        onPoll={handlePollLicense}
+                        licenseState={licenseState}
+                        requestCode={requestCode}
+                        hwId={hwId}
+                        activationMessage={activationMessage}
+                    />
+                )}
                 {route === 'login' && <Login onProceed={onProceedFromLogin} onBack={onBackFromLogin} hwId={hwId} />}
                 {route === 'operation' && <Operation onSelect={handleSelectOperation} onLogout={handleLogout} hwId={hwId} />}
                 {route === 'workstation' && <WorkStation onSelect={handleSelectWorkStation} onBack={handleBackFromWorkStation} hwId={hwId} operation={operation} />}

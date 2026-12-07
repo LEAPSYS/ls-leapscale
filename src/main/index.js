@@ -7,6 +7,15 @@ import { ReadlineParser } from 'serialport';
 import ingredientsData from '../../resources/ingredients.json';
 import { machineId } from 'node-machine-id';
 import dotenv from 'dotenv';
+import {
+    getDeviceInfo,
+    getLicenseStatus,
+    pollActivationStatus,
+    requestActivation,
+    resolveMachineId,
+    startPeriodicVerification,
+    stopPeriodicVerification
+} from './licenseService.js';
 
 dotenv.config();
 
@@ -23,7 +32,7 @@ const fs = require('fs/promises');
 const path = require('path');
 
 function createWindow() {
-    const isFullscreen = true;
+    const isFullscreen = false;
 
     mainWindow = new BrowserWindow({
         show: false,
@@ -48,6 +57,12 @@ function createWindow() {
     mainWindow.on('ready-to-show', () => {
         mainWindow.show();
         mainWindow.setFullScreen(true);
+    });
+
+    startPeriodicVerification((status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('license-status-changed', status);
+        }
     });
 
     mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -132,6 +147,7 @@ app.on('before-quit', async (event) => {
     }
     event.preventDefault();
     isClosing = true;
+    stopPeriodicVerification();
     await closePort();
     setTimeout(() => app.quit(), 500);
 });
@@ -184,8 +200,23 @@ ipcMain.handle('list-ports', async () => {
 });
 
 ipcMain.handle('get-machine-id', async () => {
-    const id = await machineId(true);
-    return id;
+    return await resolveMachineId();
+});
+
+ipcMain.handle('license:get-device-info', async () => {
+    return await getDeviceInfo();
+});
+
+ipcMain.handle('license:get-status', async () => {
+    return await getLicenseStatus();
+});
+
+ipcMain.handle('license:request-activation', async () => {
+    return await requestActivation();
+});
+
+ipcMain.handle('license:poll-status', async () => {
+    return await pollActivationStatus();
 });
 
 ipcMain.handle('connect-port', async (event, portPath) => {
