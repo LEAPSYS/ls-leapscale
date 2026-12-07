@@ -17,6 +17,7 @@ const api = {
     licenseGetStatus: () => ipcRenderer.invoke('license:get-status'),
     licenseRequestActivation: () => ipcRenderer.invoke('license:request-activation'),
     licensePollStatus: () => ipcRenderer.invoke('license:poll-status'),
+    licenseGetTenants: () => ipcRenderer.invoke('license:get-tenants'),
     onLicenseStatusChanged: (callback) =>
         ipcRenderer.on('license-status-changed', (e, status) => callback(status))
 };

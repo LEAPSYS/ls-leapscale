@@ -1,7 +1,5 @@
 import apiClient from './axiosService';
 
-//validated
-
 const storeTokens = (accessToken, refreshToken) => {
     localStorage.setItem('access_token', accessToken);
     localStorage.setItem('refresh_token', refreshToken);
@@ -12,33 +10,37 @@ const logout = () => {
     localStorage.removeItem('refresh_token');
 };
 
-const getAccessToken = () => {
-    return localStorage.getItem('access_token');
+const setTenant = (tenant) => {
+    if (!tenant?.tenantId) return;
+    localStorage.setItem('tenant_id', tenant.tenantId);
+    localStorage.setItem('tenant_code', tenant.tenantCode || '');
+    localStorage.setItem('tenant_name', tenant.tenantName || '');
 };
 
-const getAllDeviceUsers = async (hwId) => {
-    return await apiClient.orbitApiClient.post(`/hmi/api/hmi/v1/get-all-device-users`, {
-        hwId: hwId
-    });
+const getTenant = () => {
+    const tenantId = localStorage.getItem('tenant_id');
+    if (!tenantId) return null;
+    return {
+        tenantId,
+        tenantCode: localStorage.getItem('tenant_code') || '',
+        tenantName: localStorage.getItem('tenant_name') || ''
+    };
 };
 
-const loginWithPin = async (hwId, username, pin) => {
-    return await apiClient.orbitApiClient.post(`/auth/api/auth/v1/login-with-pin`, {
-        hwId: hwId,
-        username: username,
-        pin: pin
-    });
+const clearTenant = () => {
+    localStorage.removeItem('tenant_id');
+    localStorage.removeItem('tenant_code');
+    localStorage.removeItem('tenant_name');
 };
 
-const getDeviceSessionQr = async (hwId) => {
-    return await apiClient.orbitApiClient.post(`/hmi/api/hmi/v1/generate-login-qr`, {
-        hwId: hwId
-    });
+const getHmiUsers = async () => {
+    return await apiClient.orbitApiClient.get('/hmi/api/hmi/v1/hmi-users');
 };
 
-const loginWithQrSessionKey = async (deviceSessionKey) => {
-    return await apiClient.orbitApiClient.post(`/auth/api/auth/v1/login-with-qr-session-key`, {
-        sessionKey: deviceSessionKey
+const loginWithPin = async (username, pin) => {
+    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/pin-login', {
+        username,
+        pin
     });
 };
 
@@ -48,10 +50,11 @@ const getHmiData = async (params) => {
 
 export default {
     getHmiData,
-    loginWithQrSessionKey,
-    getDeviceSessionQr,
-    getAllDeviceUsers,
+    getHmiUsers,
     loginWithPin,
     logout,
-    storeTokens
+    storeTokens,
+    setTenant,
+    getTenant,
+    clearTenant
 };

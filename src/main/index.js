@@ -10,6 +10,7 @@ import dotenv from 'dotenv';
 import {
     getDeviceInfo,
     getLicenseStatus,
+    getTenants,
     pollActivationStatus,
     requestActivation,
     resolveMachineId,
@@ -217,6 +218,10 @@ ipcMain.handle('license:request-activation', async () => {
 
 ipcMain.handle('license:poll-status', async () => {
     return await pollActivationStatus();
+});
+
+ipcMain.handle('license:get-tenants', async () => {
+    return await getTenants();
 });
 
 ipcMain.handle('connect-port', async (event, portPath) => {

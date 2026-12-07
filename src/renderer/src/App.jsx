@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Login from './pages/Login';
+import TenantSelect from './pages/TenantSelect';
 import Operation from './pages/Operation';
 import JobCard from './pages/JobCard';
 import WorkOrderItems from './pages/WorkOrderItems';
@@ -25,6 +26,7 @@ export default function App() {
     const [ingredients, setIngredients] = useState([]);
     const [mangingStatus, setMangingStatus] = useState(null);
     const [syncing, setSyncing] = useState(false);
+    const [selectedTenant, setSelectedTenant] = useState(null);
     const [activationStatus, setActivationStatus] = useState(0);
     const [activationMessage, setActivationMessage] = useState('');
     const [activated, setActivated] = useState(false);
@@ -139,7 +141,13 @@ export default function App() {
     };
 
     const onBackFromLogin = () => {
-        setRoute('activate');
+        setRoute('tenant');
+    };
+
+    const onSelectTenant = (tenant) => {
+        apiService.setTenant(tenant);
+        setSelectedTenant(tenant);
+        setRoute('login');
     };
 
     const onBackFromConnect = async () => {
@@ -147,7 +155,7 @@ export default function App() {
     };
 
     const onProceedFromActivate = () => {
-        setRoute('login');
+        setRoute('tenant');
     };
 
     const onBackFromDashboard = () => {
@@ -290,7 +298,19 @@ export default function App() {
                         activationMessage={activationMessage}
                     />
                 )}
-                {route === 'login' && <Login onProceed={onProceedFromLogin} onBack={onBackFromLogin} hwId={hwId} />}
+                {route === 'tenant' && (
+                    <TenantSelect
+                        onSelectTenant={onSelectTenant}
+                        hwId={hwId}
+                    />
+                )}
+                {route === 'login' && (
+                    <Login
+                        onProceed={onProceedFromLogin}
+                        onBack={onBackFromLogin}
+                        selectedTenant={selectedTenant}
+                    />
+                )}
                 {route === 'operation' && <Operation onSelect={handleSelectOperation} onLogout={handleLogout} hwId={hwId} />}
                 {route === 'workstation' && <WorkStation onSelect={handleSelectWorkStation} onBack={handleBackFromWorkStation} hwId={hwId} operation={operation} />}
                 {route === 'jobcard' && <JobCard operation={operation} onSelect={handleSelectJobCard} onBack={handleBackFromJobCard} workstation={workstation} hwId={hwId} />}

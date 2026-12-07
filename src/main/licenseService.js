@@ -275,6 +275,23 @@ export async function pollActivationStatus() {
     };
 }
 
+export async function getTenants() {
+    const device = await getDeviceInfo();
+    const baseUrl = getBaseUrl();
+    if (!baseUrl) {
+        throw new Error('BASE_URL is not configured');
+    }
+
+    const res = await axios.get(`${baseUrl}/license/api/v1/licenses/tenants`, {
+        params: {
+            machineId: device.machineId,
+            productCode: PRODUCT_CODE
+        },
+        timeout: 10000
+    });
+    return res.data || { valid: false, tenants: [] };
+}
+
 export function startPeriodicVerification(onInvalidated) {
     if (verifyTimer) {
         clearInterval(verifyTimer);
