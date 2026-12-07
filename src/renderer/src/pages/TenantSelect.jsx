@@ -16,7 +16,6 @@ TenantSelect.propTypes = {
 export default function TenantSelect({ onSelectTenant, hwId }) {
     const [loading, setLoading] = useState(true);
     const [tenants, setTenants] = useState([]);
-    const [customerName, setCustomerName] = useState('');
     const [error, setError] = useState('');
 
     const loadTenants = async () => {
@@ -29,7 +28,6 @@ export default function TenantSelect({ onSelectTenant, hwId }) {
                 setError(res?.reason || 'License enrollment is not valid or has no active tenants.');
                 return;
             }
-            setCustomerName(res.customerName || '');
             setTenants(Array.isArray(res.tenants) ? res.tenants : []);
         } catch (err) {
             setError(err?.message || 'Failed to load enrolled tenants.');
@@ -61,12 +59,7 @@ export default function TenantSelect({ onSelectTenant, hwId }) {
                 <ScrollPanel style={{ width: '100%', height: '100%' }}>
                     <div className="p-4 flex flex-column align-items-center gap-3">
                         <div className="text-center">
-                            <h2 className="m-0">Select Tenant</h2>
-                            {customerName && (
-                                <p className="mt-1 mb-0 text-color-secondary">
-                                    Enrollment: <strong>{customerName}</strong>
-                                </p>
-                            )}
+                            <h2 className="m-0">Select Organization</h2>
                         </div>
 
                         {loading && (
