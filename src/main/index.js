@@ -151,7 +151,7 @@ function setupAutoUpdater() {
     };
 
     check();
-    updateTimer = setInterval(check, 30 * 60 * 1000);
+    updateTimer = setInterval(check, 6 * 60 * 60 * 1000);
 }
 
 // APP EVENTS
