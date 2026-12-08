@@ -47,15 +47,33 @@ if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" ]]; then
     exit 1
 fi
 
-echo "Ensuring curl and FUSE runtime are installed..."
-sudo apt-get update
+NEED_CURL=false
+NEED_FUSE=false
+
 if ! command -v curl &> /dev/null; then
-    sudo apt-get install -y curl
+    NEED_CURL=true
 fi
-if apt-cache show libfuse2t64 &> /dev/null; then
-    sudo apt-get install -y libfuse2t64
-elif apt-cache show libfuse2 &> /dev/null; then
-    sudo apt-get install -y libfuse2
+
+if ! dpkg-query -W -f='${Status}' libfuse2t64 2>/dev/null | grep -q "install ok installed" \
+   && ! dpkg-query -W -f='${Status}' libfuse2 2>/dev/null | grep -q "install ok installed"; then
+    NEED_FUSE=true
+fi
+
+if [[ "$NEED_CURL" == "true" || "$NEED_FUSE" == "true" ]]; then
+    echo "Installing missing prerequisites (curl / FUSE runtime)..."
+    sudo apt-get update
+    if [[ "$NEED_CURL" == "true" ]]; then
+        sudo apt-get install -y curl
+    fi
+    if [[ "$NEED_FUSE" == "true" ]]; then
+        if apt-cache show libfuse2t64 &> /dev/null; then
+            sudo apt-get install -y libfuse2t64
+        elif apt-cache show libfuse2 &> /dev/null; then
+            sudo apt-get install -y libfuse2
+        fi
+    fi
+else
+    echo "curl and FUSE runtime are already installed."
 fi
 
 AUTH_HEADER=()
