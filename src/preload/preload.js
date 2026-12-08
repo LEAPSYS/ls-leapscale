@@ -18,8 +18,8 @@ const api = {
     licenseRequestActivation: () => ipcRenderer.invoke('license:request-activation'),
     licensePollStatus: () => ipcRenderer.invoke('license:poll-status'),
     licenseGetTenants: () => ipcRenderer.invoke('license:get-tenants'),
-    onLicenseStatusChanged: (callback) =>
-        ipcRenderer.on('license-status-changed', (e, status) => callback(status))
+    onLicenseStatusChanged: (callback) => ipcRenderer.on('license-status-changed', (e, status) => callback(status)),
+    quitApp: () => ipcRenderer.invoke('quit-app')
 };
 
 if (process.contextIsolated) {

@@ -238,6 +238,10 @@ ipcMain.handle('list-ports', async () => {
     return ports.map((p) => p.path);
 });
 
+ipcMain.handle('quit-app', () => {
+    app.quit();
+});
+
 ipcMain.handle('get-machine-id', async () => {
     return await resolveMachineId();
 });
