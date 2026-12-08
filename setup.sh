@@ -115,6 +115,7 @@ echo "Installing AppImage to ${APPIMAGE_DEST}..."
 sudo mkdir -p "$INSTALL_DIR"
 sudo cp "$APPIMAGE_FILE" "$APPIMAGE_DEST"
 sudo chmod +x "$APPIMAGE_DEST"
+sudo chown -R "${USER}:${USER}" "$INSTALL_DIR"
 
 if [[ -n "$BASE_URL_OVERRIDE" ]]; then
     echo "Writing device BASE_URL override to /etc/ls-leapscale/config.env..."
