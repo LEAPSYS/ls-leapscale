@@ -1,9 +1,6 @@
 name: Build & Release Raspberry Pi (ARM64)
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       environment:

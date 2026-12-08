@@ -83,9 +83,14 @@ npm ci
 npm run build:linux:arm64
 
 cd dist
-sha256sum *.AppImage latest-linux*.yml > SHA256SUMS.txt
+shopt -s nullglob
+SUM_TARGETS=( *.AppImage latest-linux*.yml )
+sha256sum "${SUM_TARGETS[@]}" > SHA256SUMS.txt
 cat SHA256SUMS.txt
 cd "$SCRIPT_DIR"
+
+ASSETS=( dist/*.AppImage dist/latest-linux*.yml dist/SHA256SUMS.txt )
+shopt -u nullglob
 
 if command -v gh &> /dev/null; then
     echo "Uploading release assets via GitHub CLI..."
@@ -94,13 +99,13 @@ if command -v gh &> /dev/null; then
         GH_FLAGS+=(--prerelease)
     fi
     if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-        gh release upload "$TAG" dist/*.AppImage dist/latest-linux*.yml dist/SHA256SUMS.txt --repo "$REPO" --clobber
+        gh release upload "$TAG" "${ASSETS[@]}" --repo "$REPO" --clobber
     else
-        gh release create "$TAG" dist/*.AppImage dist/latest-linux*.yml dist/SHA256SUMS.txt --repo "$REPO" "${GH_FLAGS[@]}"
+        gh release create "$TAG" "${ASSETS[@]}" --repo "$REPO" "${GH_FLAGS[@]}"
     fi
 else
     if [[ -z "${GITHUB_TOKEN:-}" ]]; then
-        echo "ERROR: Install 'gh' CLI (`gh auth login`) or export GITHUB_TOKEN to upload release assets." >&2
+        echo "ERROR: Install 'gh' CLI ('gh auth login') or export GITHUB_TOKEN to upload release assets." >&2
         exit 1
     fi
     echo "Uploading release assets via GitHub REST API..."
@@ -117,7 +122,7 @@ else
         exit 1
     fi
 
-    for FILE in dist/*.AppImage dist/latest-linux*.yml dist/SHA256SUMS.txt; do
+    for FILE in "${ASSETS[@]}"; do
         NAME=$(basename "$FILE")
         echo "Uploading ${NAME}..."
         curl -fsSL -X POST \
