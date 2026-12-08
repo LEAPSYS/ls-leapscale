@@ -9,16 +9,7 @@ import { machineId } from 'node-machine-id';
 import { existsSync } from 'fs';
 import dotenv from 'dotenv';
 import { autoUpdater } from 'electron-updater';
-import {
-    getDeviceInfo,
-    getLicenseStatus,
-    getTenants,
-    pollActivationStatus,
-    requestActivation,
-    resolveMachineId,
-    startPeriodicVerification,
-    stopPeriodicVerification
-} from './licenseService.js';
+import { getDeviceInfo, getLicenseStatus, getTenants, pollActivationStatus, requestActivation, resolveMachineId, startPeriodicVerification, stopPeriodicVerification } from './licenseService.js';
 
 const packagedEnvPath = join(app.getAppPath(), '.env');
 if (existsSync(packagedEnvPath)) {
@@ -44,7 +35,7 @@ const fs = require('fs/promises');
 const path = require('path');
 
 function createWindow() {
-    const isFullscreen = false;
+    const isFullscreen = true;
 
     mainWindow = new BrowserWindow({
         show: false,
