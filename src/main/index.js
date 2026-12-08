@@ -8,6 +8,7 @@ import ingredientsData from '../../resources/ingredients.json';
 import { machineId } from 'node-machine-id';
 import { existsSync } from 'fs';
 import dotenv from 'dotenv';
+import { autoUpdater } from 'electron-updater';
 import {
     getDeviceInfo,
     getLicenseStatus,
@@ -131,6 +132,37 @@ function checkStableWeight(weight) {
     }
 }
 
+// AUTO-UPDATER
+let updateTimer = null;
+
+function setupAutoUpdater() {
+    if (!app.isPackaged) {
+        return;
+    }
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+
+    autoUpdater.on('error', (err) => {
+        console.warn('Auto-updater error:', err?.message || err);
+    });
+
+    autoUpdater.on('update-downloaded', async (info) => {
+        console.log('Update downloaded, restarting to install:', info?.version);
+        stopPeriodicVerification();
+        await closePort();
+        setImmediate(() => autoUpdater.quitAndInstall(true, true));
+    });
+
+    const check = () => {
+        autoUpdater.checkForUpdates().catch((err) => {
+            console.warn('Auto-update check failed:', err?.message || err);
+        });
+    };
+
+    check();
+    updateTimer = setInterval(check, 30 * 60 * 1000);
+}
+
 // APP EVENTS
 app.whenReady().then(() => {
     electronApp.setAppUserModelId('com.ls.leapscale');
@@ -138,6 +170,7 @@ app.whenReady().then(() => {
         optimizer.watchWindowShortcuts(window);
     });
     createWindow();
+    setupAutoUpdater();
     app.on('activate', function () {
         if (BrowserWindow.getAllWindows().length === 0) {
             createWindow();
@@ -159,6 +192,10 @@ app.on('before-quit', async (event) => {
     event.preventDefault();
     isClosing = true;
     stopPeriodicVerification();
+    if (updateTimer) {
+        clearInterval(updateTimer);
+        updateTimer = null;
+    }
     await closePort();
     setTimeout(() => app.quit(), 500);
 });

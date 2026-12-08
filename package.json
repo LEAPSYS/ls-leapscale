@@ -16,13 +16,14 @@
         "build:win": "npm run build && electron-builder --win",
         "build:mac": "npm run build && electron-builder --mac",
         "build:linux": "npm run build && electron-builder --linux",
-        "build:linux:arm64": "npm run build && electron-builder --linux deb --arm64"
+        "build:linux:arm64": "npm run build && electron-builder --linux AppImage --arm64"
     },
     "dependencies": {
         "@electron-toolkit/preload": "^3.0.2",
         "@electron-toolkit/utils": "^4.0.0",
         "axios": "^1.13.5",
         "dotenv": "^17.4.2",
+        "electron-updater": "^6.8.11",
         "node-machine-id": "^1.1.12",
         "primeflex": "^3.3.1",
         "primeicons": "^7.0.0",

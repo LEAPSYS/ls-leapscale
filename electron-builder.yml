@@ -29,14 +29,13 @@ dmg:
     artifactName: ${name}-${version}.${ext}
 linux:
     target:
-        - deb
+        - AppImage
     maintainer: LEAPSYS SCPL
     category: Utility
-deb:
-    artifactName: ${name}_${version}_${arch}.${ext}
 appImage:
-    artifactName: ${name}-${version}.${ext}
+    artifactName: ${name}-${version}-${arch}.${ext}
 npmRebuild: true
 publish:
-    provider: generic
-    url: https://example.com/auto-updates
+    provider: github
+    owner: LEAPSYS
+    repo: ls-leapscale

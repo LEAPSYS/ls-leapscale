@@ -2,11 +2,12 @@
 
 # -----------------------------
 # ls-leapscale Raspberry Pi OS (64-bit ARM64) Fleet Installer
-# Installs prebuilt .deb package from GitHub Releases (no git/node/compile on device).
+# Installs prebuilt AppImage from GitHub Releases (no git/node/compile on device).
+# Future updates are handled automatically via electron-updater.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/LEAPSYS/ls-leapscale/main/setup.sh | bash
-#   ./setup.sh --version v1.0.1 --base-url https://orbit-uat.leapsys.in
+#   curl -fsSL https://raw.githubusercontent.com/LEAPSYS/ls-leapscale/refs/heads/master/setup.sh | bash
+#   ./setup.sh --version v1.0.2 --base-url https://orbit-uat.leapsys.in
 #   GITHUB_TOKEN=<token> ./setup.sh   # required only if repo is private
 # -----------------------------
 
@@ -16,6 +17,8 @@ REPO="LEAPSYS/ls-leapscale"
 VERSION="latest"
 BASE_URL_OVERRIDE=""
 ENABLE_AUTOSTART=true
+INSTALL_DIR="/opt/ls-leapscale"
+APPIMAGE_DEST="${INSTALL_DIR}/ls-leapscale.AppImage"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -44,10 +47,15 @@ if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" ]]; then
     exit 1
 fi
 
+echo "Ensuring curl and FUSE runtime are installed..."
+sudo apt-get update
 if ! command -v curl &> /dev/null; then
-    echo "Installing curl..."
-    sudo apt-get update
     sudo apt-get install -y curl
+fi
+if apt-cache show libfuse2t64 &> /dev/null; then
+    sudo apt-get install -y libfuse2t64
+elif apt-cache show libfuse2 &> /dev/null; then
+    sudo apt-get install -y libfuse2
 fi
 
 AUTH_HEADER=()
@@ -64,30 +72,31 @@ fi
 echo "Fetching release metadata from ${REPO} (${VERSION})..."
 RELEASE_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" "$API_URL")
 
-DEB_URL=$(echo "$RELEASE_JSON" | grep -oE 'https://[^"]+_arm64\.deb' | head -n 1 || true)
+APPIMAGE_URL=$(echo "$RELEASE_JSON" | grep -oE 'https://[^"]+-arm64\.AppImage' | head -n 1 || true)
 SUMS_URL=$(echo "$RELEASE_JSON" | grep -oE 'https://[^"]+SHA256SUMS\.txt' | head -n 1 || true)
 
-if [[ -z "$DEB_URL" ]]; then
-    echo "ERROR: Could not find an arm64 .deb asset in release (${VERSION})." >&2
+if [[ -z "$APPIMAGE_URL" ]]; then
+    echo "ERROR: Could not find an arm64 AppImage asset in release (${VERSION})." >&2
     exit 1
 fi
 
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-DEB_FILE="${TMP_DIR}/$(basename "$DEB_URL")"
-echo "Downloading $(basename "$DEB_URL")..."
-curl -fL "${AUTH_HEADER[@]}" -o "$DEB_FILE" "$DEB_URL"
+APPIMAGE_FILE="${TMP_DIR}/$(basename "$APPIMAGE_URL")"
+echo "Downloading $(basename "$APPIMAGE_URL")..."
+curl -fL "${AUTH_HEADER[@]}" -o "$APPIMAGE_FILE" "$APPIMAGE_URL"
 
 if [[ -n "$SUMS_URL" ]]; then
     echo "Verifying SHA256 checksum..."
     curl -fsSL "${AUTH_HEADER[@]}" -o "${TMP_DIR}/SHA256SUMS.txt" "$SUMS_URL"
-    (cd "$TMP_DIR" && grep "$(basename "$DEB_URL")" SHA256SUMS.txt | sha256sum -c -)
+    (cd "$TMP_DIR" && grep "$(basename "$APPIMAGE_URL")" SHA256SUMS.txt | sha256sum -c -)
 fi
 
-echo "Installing ls-leapscale..."
-sudo apt-get update
-sudo apt-get install -y "$DEB_FILE"
+echo "Installing AppImage to ${APPIMAGE_DEST}..."
+sudo mkdir -p "$INSTALL_DIR"
+sudo cp "$APPIMAGE_FILE" "$APPIMAGE_DEST"
+sudo chmod +x "$APPIMAGE_DEST"
 
 if [[ -n "$BASE_URL_OVERRIDE" ]]; then
     echo "Writing device BASE_URL override to /etc/ls-leapscale/config.env..."
@@ -100,22 +109,21 @@ if getent group dialout > /dev/null 2>&1; then
     sudo usermod -aG dialout "$USER"
 fi
 
+DESKTOP_CONTENT="[Desktop Entry]
+Type=Application
+Name=ls-leapscale
+Exec=${APPIMAGE_DEST}
+Categories=Utility;
+Terminal=false"
+
+echo "$DESKTOP_CONTENT" | sudo tee /usr/share/applications/ls-leapscale.desktop > /dev/null
+
 if [[ "$ENABLE_AUTOSTART" == "true" ]]; then
     AUTOSTART_DIR="${HOME}/.config/autostart"
     mkdir -p "$AUTOSTART_DIR"
-    if [[ -f /usr/share/applications/ls-leapscale.desktop ]]; then
-        cp /usr/share/applications/ls-leapscale.desktop "${AUTOSTART_DIR}/ls-leapscale.desktop"
-    else
-        cat > "${AUTOSTART_DIR}/ls-leapscale.desktop" <<'EOL'
-[Desktop Entry]
-Type=Application
-Name=ls-leapscale
-Exec=/opt/ls-leapscale/ls-leapscale
-Categories=Utility;
-Terminal=false
-EOL
-    fi
+    echo "$DESKTOP_CONTENT" > "${AUTOSTART_DIR}/ls-leapscale.desktop"
     echo "Configured desktop autostart at ${AUTOSTART_DIR}/ls-leapscale.desktop"
 fi
 
-echo "Installation complete! Reboot or re-login once if serial port group membership was newly added."
+echo "Installation complete! Installed at: ${APPIMAGE_DEST}"
+echo "Reboot or re-login once if serial port group membership was newly added."
