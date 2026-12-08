@@ -14,7 +14,11 @@ let cachedMachineId = null;
 let verifyTimer = null;
 
 function getBaseUrl() {
-    const raw = process.env.BASE_URL || process.env.VITE_BASE_URL || '';
+    const raw =
+        process.env.BASE_URL ||
+        process.env.VITE_BASE_URL ||
+        import.meta.env.VITE_BASE_URL ||
+        '';
     return raw.replace(/\/+$/, '');
 }
 

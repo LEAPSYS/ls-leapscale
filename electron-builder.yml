@@ -7,7 +7,7 @@ files:
     - '!src/*'
     - '!electron.vite.config.{js,ts,mjs,cjs}'
     - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-    - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+    - '!{.env.*,.npmrc,pnpm-lock.yaml}'
 asarUnpack:
     - resources/**
 win:
@@ -29,12 +29,14 @@ dmg:
     artifactName: ${name}-${version}.${ext}
 linux:
     target:
-        - AppImage
-    maintainer: electronjs.org
+        - deb
+    maintainer: LEAPSYS SCPL
     category: Utility
+deb:
+    artifactName: ${name}_${version}_${arch}.${ext}
 appImage:
     artifactName: ${name}-${version}.${ext}
-npmRebuild: false
+npmRebuild: true
 publish:
     provider: generic
     url: https://example.com/auto-updates

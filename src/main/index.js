@@ -6,6 +6,7 @@ import { SerialPort } from 'serialport';
 import { ReadlineParser } from 'serialport';
 import ingredientsData from '../../resources/ingredients.json';
 import { machineId } from 'node-machine-id';
+import { existsSync } from 'fs';
 import dotenv from 'dotenv';
 import {
     getDeviceInfo,
@@ -18,7 +19,16 @@ import {
     stopPeriodicVerification
 } from './licenseService.js';
 
-dotenv.config();
+const packagedEnvPath = join(app.getAppPath(), '.env');
+if (existsSync(packagedEnvPath)) {
+    dotenv.config({ path: packagedEnvPath });
+} else {
+    dotenv.config();
+}
+const systemEnvPath = '/etc/ls-leapscale/config.env';
+if (existsSync(systemEnvPath)) {
+    dotenv.config({ path: systemEnvPath, override: true });
+}
 
 let mainWindow;
 let port;
