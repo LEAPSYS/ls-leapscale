@@ -45,15 +45,14 @@ orbitApiClient.interceptors.request.use(
     (config) => {
         const token = localStorage.getItem('access_token');
         const tenantId = localStorage.getItem('tenant_id');
-        if (tenantId) {
-            config.headers['X-Tenant-Id'] = tenantId;
-        }
         const isPublicAuthEndpoint =
             config.url.includes('/auth/login') ||
             config.url.includes('/pin-login') ||
             config.url.includes('/hmi-users');
         if (!isPublicAuthEndpoint && token) {
             config.headers.Authorization = `Bearer ${token}`;
+        } else if (tenantId) {
+            config.headers['X-Tenant-Id'] = tenantId;
         }
         return config;
     },
