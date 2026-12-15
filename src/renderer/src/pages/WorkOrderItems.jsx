@@ -2,7 +2,6 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Badge } from 'primereact/badge';
 import { Button } from 'primereact/button';
-import { ScrollPanel } from 'primereact/scrollpanel';
 import { Sidebar } from 'primereact/sidebar';
 import { TabView, TabPanel } from 'primereact/tabview';
 import { Toast } from 'primereact/toast';
@@ -59,6 +58,8 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const [selectedBatches, setSelectedBatches] = React.useState({});
     const [activeTabIndex, setActiveTabIndex] = React.useState(0);
     const toast = React.useRef(null);
+    const scrollContainerRef = React.useRef(null);
+    const dragStateRef = React.useRef({ active: false, startY: 0, startScrollTop: 0, didDrag: false });
     const jobCardName = typeof jobCard === 'string' ? jobCard : getValue(jobCard, ['name', 'jobCardNo', 'jobCardNumber', 'id'], 'Job Card');
     const workOrder = getValue(jobCard, ['work_order', 'workOrder']);
     const operationName = typeof operation === 'string' ? operation : getValue(operation, ['name', 'operationName', 'operationCode'], '');
@@ -266,6 +267,44 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         }
     };
 
+    const handleScrollPointerDown = (e) => {
+        if (e.pointerType === 'touch' || e.button !== 0) return;
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        dragStateRef.current = {
+            active: true,
+            startY: e.clientY,
+            startScrollTop: container.scrollTop,
+            didDrag: false
+        };
+    };
+
+    const handleScrollPointerMove = (e) => {
+        const drag = dragStateRef.current;
+        if (!drag.active) return;
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        const deltaY = e.clientY - drag.startY;
+        if (Math.abs(deltaY) > 6) {
+            drag.didDrag = true;
+        }
+        if (drag.didDrag) {
+            container.scrollTop = drag.startScrollTop - deltaY;
+        }
+    };
+
+    const handleScrollPointerEnd = () => {
+        dragStateRef.current.active = false;
+    };
+
+    const handleScrollClickCapture = (e) => {
+        if (dragStateRef.current.didDrag) {
+            e.stopPropagation();
+            e.preventDefault();
+            dragStateRef.current.didDrag = false;
+        }
+    };
+
     const endContent = (
         <React.Fragment>
             <Button label="Back" onClick={onBack} className="p-button-primary p-2 mr-1" />
@@ -280,7 +319,17 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                 <Toolbar start={<Brand />} end={endContent} style={{ backgroundImage: 'linear-gradient(to left, var(--blue-50), var(--blue-100))' }} />
             </header>
             <main className="flex-1 overflow-hidden" style={{ minHeight: 0 }}>
-                <ScrollPanel style={{ width: '100%', height: '100%' }}>
+                <div
+                    ref={scrollContainerRef}
+                    className="h-full w-full overflow-y-auto"
+                    style={{ touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }}
+                    onPointerDown={handleScrollPointerDown}
+                    onPointerMove={handleScrollPointerMove}
+                    onPointerUp={handleScrollPointerEnd}
+                    onPointerCancel={handleScrollPointerEnd}
+                    onPointerLeave={handleScrollPointerEnd}
+                    onClickCapture={handleScrollClickCapture}
+                >
                     <div className="surface-card py-2 px-3">
                         <h3 className="my-1">
                             {jobCardName} ({workOrder})
@@ -356,7 +405,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                             </div>
                         )}
                     </div>
-                </ScrollPanel>
+                </div>
             </main>
             <Sidebar visible={!!selectedItem} position="right" onHide={() => setSelectedItem(null)} header={selectedItem ? `${selectedItem.itemName || selectedItem.itemCode} (${selectedItem.itemCode || '-'})` : ''} style={{ width: '80vw', maxWidth: '100vw' }}>
                 <TabView activeIndex={activeTabIndex} onTabChange={(e) => setActiveTabIndex(e.index)}>
