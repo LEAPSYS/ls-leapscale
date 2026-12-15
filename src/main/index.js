@@ -130,6 +130,10 @@ function setupAutoUpdater() {
     if (!app.isPackaged) {
         return;
     }
+    const appEnv = (process.env.VITE_APP_ENV || import.meta.env.VITE_APP_ENV || 'prd').toLowerCase();
+    const isUat = appEnv === 'uat' || app.getVersion().includes('-uat');
+    autoUpdater.channel = isUat ? 'uat' : 'latest';
+    autoUpdater.allowPrerelease = isUat;
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
 

@@ -1,10 +1,10 @@
 import React from 'react';
 import PropTypes from 'prop-types';
+import { Badge } from 'primereact/badge';
 import { Button } from 'primereact/button';
-import { DataTable } from 'primereact/datatable';
-import { Column } from 'primereact/column';
 import { ScrollPanel } from 'primereact/scrollpanel';
 import { Sidebar } from 'primereact/sidebar';
+import { TabView, TabPanel } from 'primereact/tabview';
 import { Toast } from 'primereact/toast';
 import { Toolbar } from 'primereact/toolbar';
 import Brand from '../components/Brand';
@@ -54,9 +54,10 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const [error, setError] = React.useState('');
     const [selectedItem, setSelectedItem] = React.useState(null);
     const [weighedItems, setWeighedItems] = React.useState({});
-    const [expandedRows, setExpandedRows] = React.useState({});
     const [batchesByItem, setBatchesByItem] = React.useState({});
     const [batchLoading, setBatchLoading] = React.useState({});
+    const [selectedBatches, setSelectedBatches] = React.useState({});
+    const [activeTabIndex, setActiveTabIndex] = React.useState(0);
     const toast = React.useRef(null);
     const jobCardName = typeof jobCard === 'string' ? jobCard : getValue(jobCard, ['name', 'jobCardNo', 'jobCardNumber', 'id'], 'Job Card');
     const workOrder = getValue(jobCard, ['work_order', 'workOrder']);
@@ -113,7 +114,50 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         setSelectedItem(null);
     };
 
-    const handleRowClick = (rowData) => setSelectedItem((prev) => (prev?.key === rowData.key ? prev : rowData));
+    const fetchBatches = React.useCallback(
+        async (rowData) => {
+            if (!rowData?.key || batchesByItem[rowData.key]) return;
+
+            try {
+                setBatchLoading((prev) => ({ ...prev, [rowData.key]: true }));
+                const response = await apiService.getHmiData({
+                    spRequest: {
+                        paramFor: 'GET_BATCH_NO',
+                        param1: workOrder,
+                        param2: operationName,
+                        param3: rowData.itemCode,
+                        param4: 'string',
+                        param5: 'string',
+                        param6: 'string',
+                        param7: 'string',
+                        param8: 'string',
+                        param9: 'string',
+                        param10: 'string'
+                    },
+                    hmiDeviceRequest: {
+                        hwId
+                    }
+                });
+                const data = response?.data?.data || response?.data || response;
+                setBatchesByItem((prev) => ({ ...prev, [rowData.key]: Array.isArray(data) ? data : [] }));
+            } catch (fetchError) {
+                console.error('Error fetching batches:', fetchError);
+                setBatchesByItem((prev) => ({ ...prev, [rowData.key]: [] }));
+            } finally {
+                setBatchLoading((prev) => ({ ...prev, [rowData.key]: false }));
+            }
+        },
+        [batchesByItem, workOrder, operationName, hwId]
+    );
+
+    const handleItemSelect = React.useCallback(
+        (itemData) => {
+            setSelectedItem((prev) => (prev?.key === itemData.key ? prev : itemData));
+            setActiveTabIndex(0);
+            fetchBatches(itemData);
+        },
+        [fetchBatches]
+    );
 
     React.useEffect(() => {
         let keyBuffer = '';
@@ -149,7 +193,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                     if (foundIndex !== -1) {
                         const targetItem = items[foundIndex];
                         const key = getItemKey(targetItem, foundIndex);
-                        setSelectedItem({
+                        handleItemSelect({
                             key,
                             idx: targetItem?.idx,
                             itemCode: targetItem?.item_code,
@@ -175,73 +219,51 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
             window.removeEventListener('keydown', handleKeyDown);
             if (timeoutId) clearTimeout(timeoutId);
         };
-    }, [items, weighedItems]);
+    }, [items, weighedItems, handleItemSelect]);
 
-    const fetchBatches = async (rowData) => {
-        if (batchesByItem[rowData.key]) return;
-
-        try {
-            setBatchLoading((prev) => ({ ...prev, [rowData.key]: true }));
-            const response = await apiService.getHmiData({
-                spRequest: {
-                    paramFor: 'GET_BATCH_NO',
-                    param1: workOrder,
-                    param2: operationName,
-                    param3: rowData.itemCode,
-                    param4: 'string',
-                    param5: 'string',
-                    param6: 'string',
-                    param7: 'string',
-                    param8: 'string',
-                    param9: 'string',
-                    param10: 'string'
-                },
-                hmiDeviceRequest: {
-                    hwId
-                }
-            });
-            const data = response?.data?.data || response?.data || response;
-            setBatchesByItem((prev) => ({ ...prev, [rowData.key]: Array.isArray(data) ? data : [] }));
-        } catch (fetchError) {
-            console.error('Error fetching batches:', fetchError);
-            setBatchesByItem((prev) => ({ ...prev, [rowData.key]: [] }));
-        } finally {
-            setBatchLoading((prev) => ({ ...prev, [rowData.key]: false }));
+    const getTileStyle = (isSelected) => {
+        if (isSelected) {
+            return { backgroundColor: '#eff6ff', borderColor: '#3b82f6', borderStyle: 'solid', boxShadow: '0 0 0 1px #3b82f6' };
         }
+
+        return { backgroundColor: 'var(--surface-card)', borderColor: 'var(--surface-200)', borderStyle: 'dashed', boxShadow: 'none' };
     };
 
-    const handleBatchClick = (event, rowData) => {
-        event.stopPropagation();
-        setExpandedRows((prev) => {
-            const next = { ...prev };
-            if (next[rowData.key]) {
-                delete next[rowData.key];
-            } else {
-                next[rowData.key] = true;
+    const selectedItemBatches = selectedItem ? batchesByItem[selectedItem.key] : [];
+    const isSelectedItemBatchLoading = selectedItem ? Boolean(batchLoading[selectedItem.key]) : false;
+    const selectedBatch = selectedItem ? selectedBatches[selectedItem.key] : null;
+    const batchCount = Array.isArray(selectedItemBatches) ? selectedItemBatches.length : 0;
+    const weighingCount = selectedItem && weighedItems[selectedItem.key] !== undefined ? 1 : 0;
+    const barcodeCount = 0;
+
+    const renderTabHeader = (label, count) => (
+        <React.Fragment>
+            <span>{label}</span>
+            <Badge
+                value={count}
+                severity="info"
+                style={{
+                    position: 'absolute',
+                    top: '3px',
+                    right: '4px',
+                    fontSize: '0.55rem',
+                    minWidth: '0.9rem',
+                    height: '0.9rem',
+                    lineHeight: '0.9rem',
+                    padding: '0 0.2rem'
+                }}
+            />
+        </React.Fragment>
+    );
+
+    const tabPanelPt = {
+        headerAction: {
+            style: {
+                position: 'relative',
+                overflow: 'visible',
+                paddingRight: '1.5rem'
             }
-            return next;
-        });
-        fetchBatches(rowData);
-    };
-
-    const rowExpansionTemplate = (rowData) => {
-        const batches = batchesByItem[rowData.key];
-        const loading = batchLoading[rowData.key];
-
-        return (
-            <div className="p-2">
-                {loading ? (
-                    <p className="m-0">Loading batches...</p>
-                ) : batches && batches.length > 0 ? (
-                    <DataTable value={batches} size="small">
-                        <Column field="item_code" header="Item Code"></Column>
-                        <Column field="batch_no" header="Batch No"></Column>
-                    </DataTable>
-                ) : (
-                    <p className="m-0">No batches found.</p>
-                )}
-            </div>
-        );
+        }
     };
 
     const endContent = (
@@ -270,59 +292,161 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                         ) : items.length === 0 ? (
                             <p className="p-4">No work order items available.</p>
                         ) : (
-                            <DataTable
-                                className="w-12 pt-2 pb-2 wo-items-table"
-                                value={items.map((item, index) => {
+                            <div className="grid p-2">
+                                {items.map((item, index) => {
                                     const key = getItemKey(item, index);
-                                    return { key, idx: item?.idx, itemCode: item?.item_code, itemName: item?.item_name, requiredQty: item?.required_qty, status: item?.status, measuredWeight: weighedItems[key] };
+                                    const itemData = {
+                                        key,
+                                        idx: item?.idx,
+                                        itemCode: item?.item_code,
+                                        itemName: item?.item_name,
+                                        requiredQty: item?.required_qty,
+                                        status: item?.status,
+                                        measuredWeight: weighedItems[key]
+                                    };
+                                    const isSelected = selectedItem?.key === key;
+                                    const isWeighed = itemData.measuredWeight !== undefined;
+                                    const statusColor = getStatusColor(itemData.status, isWeighed);
+
+                                    return (
+                                        <div className="col-12 md:col-6 lg:col-4" key={key}>
+                                            <div
+                                                style={{ ...getTileStyle(isSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
+                                                className="border-round-lg p-2 cursor-pointer h-full flex flex-column justify-content-between"
+                                                onClick={() => handleItemSelect(itemData)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' || e.key === ' ') {
+                                                        e.preventDefault();
+                                                        handleItemSelect(itemData);
+                                                    }
+                                                }}
+                                                role="button"
+                                                tabIndex={0}
+                                            >
+                                                <div>
+                                                    <div className="flex align-items-center justify-content-between mb-1">
+                                                        <div className="flex align-items-center gap-2">
+                                                            <i className="pi pi-circle-fill" aria-label={itemData.status || (isWeighed ? 'Complete' : 'Pending')} style={{ color: statusColor, fontSize: '0.75rem' }}></i>
+                                                            <span className="text-xs font-medium text-color-secondary uppercase">#{itemData.idx ?? index + 1}</span>
+                                                        </div>
+                                                        {isSelected && (
+                                                            <span className="flex align-items-center gap-1 text-xs font-medium" style={{ color: '#3b82f6' }}>
+                                                                <i className="pi pi-check-circle" />
+                                                                SELECTED
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-lg font-bold mb-1">{itemData.itemCode || '-'}</div>
+                                                    <div className="text-sm text-color-secondary mb-2">{itemData.itemName || '-'}</div>
+                                                </div>
+                                                <div className="flex align-items-center justify-content-between pt-1" style={{ borderTop: '1px solid var(--surface-200)' }}>
+                                                    <div>
+                                                        <div className="text-xs text-color-secondary uppercase">Required Qty</div>
+                                                        <div className="font-semibold">{formatQuantity(itemData.requiredQty)}</div>
+                                                    </div>
+                                                    <div className="text-right">
+                                                        <div className="text-xs text-color-secondary uppercase">Measured</div>
+                                                        <div className="font-semibold">{itemData.measuredWeight ?? '-'}</div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
                                 })}
-                                size="small"
-                                dataKey="key"
-                                onRowClick={(e) => handleRowClick(e.data)}
-                                rowClassName={(rowData) => (rowData.key === selectedItem?.key ? 'cursor-pointer p-highlight' : 'cursor-pointer')}
-                                expandedRows={expandedRows}
-                                onRowToggle={(e) => setExpandedRows(e.data)}
-                                rowExpansionTemplate={rowExpansionTemplate}
-                            >
-                                <Column header="" style={{ width: '40px', textAlign: 'center' }} body={(rowData) => <i className="pi pi-circle-fill" aria-label={rowData.status || (rowData.measuredWeight !== undefined ? 'Complete' : 'Pending')} style={{ color: getStatusColor(rowData.status, rowData.measuredWeight !== undefined), fontSize: '0.7rem' }}></i>}></Column>
-                                <Column field="idx" header="#" style={{ width: '60px' }}></Column>
-                                <Column field="itemCode" header="Item Code"></Column>
-                                <Column field="requiredQty" header="Required Qty" headerStyle={{ textAlign: 'right' }} bodyStyle={{ textAlign: 'right' }} body={(rowData) => formatQuantity(rowData.requiredQty)}></Column>
-                                <Column field="measuredWeight" header="Measured Weight" body={(rowData) => rowData.measuredWeight ?? '-'}></Column>
-                                <Column header="Actions" style={{ width: '80px', textAlign: 'center' }} body={(rowData) => <Button icon={expandedRows[rowData.key] ? 'pi pi-times' : 'pi pi-list'} aria-label={expandedRows[rowData.key] ? 'Hide batches' : 'View batches'} className="p-button-sm p-button-outlined" onClick={(e) => handleBatchClick(e, rowData)} />}></Column>
-                            </DataTable>
+                            </div>
                         )}
                     </div>
                 </ScrollPanel>
             </main>
-            <Sidebar visible={!!selectedItem} position="right" onHide={() => setSelectedItem(null)} header={selectedItem?.itemName}>
-                <div className="flex flex-column gap-3">
-                    <div className="flex gap-3">
-                        <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
-                            <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
-                                Live
-                            </h6>
-                            <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
-                                {live}
+            <Sidebar visible={!!selectedItem} position="right" onHide={() => setSelectedItem(null)} header={selectedItem ? `${selectedItem.itemName || selectedItem.itemCode} (${selectedItem.itemCode || '-'})` : ''} style={{ width: '80vw', maxWidth: '100vw' }}>
+                <TabView activeIndex={activeTabIndex} onTabChange={(e) => setActiveTabIndex(e.index)}>
+                    <TabPanel header={renderTabHeader('Batch', batchCount)} pt={tabPanelPt}>
+                        {isSelectedItemBatchLoading ? (
+                            <p className="p-2 m-0">Loading batches...</p>
+                        ) : selectedItemBatches && selectedItemBatches.length > 0 ? (
+                            <div className="grid p-2">
+                                {selectedItemBatches.map((batch, batchIndex) => {
+                                    const batchKey = batch?.batch_no ?? batch?.name ?? batchIndex;
+                                    const isBatchSelected = selectedBatch && (selectedBatch?.batch_no ?? selectedBatch?.name) === (batch?.batch_no ?? batch?.name);
+
+                                    return (
+                                        <div className="col-12 md:col-6 lg:col-4" key={batchKey}>
+                                            <div
+                                                style={{ ...getTileStyle(isBatchSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
+                                                className="border-round-lg p-2 cursor-pointer"
+                                                onClick={() => selectedItem && setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }))}
+                                                onKeyDown={(e) => {
+                                                    if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
+                                                        e.preventDefault();
+                                                        setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }));
+                                                    }
+                                                }}
+                                                role="button"
+                                                tabIndex={0}
+                                            >
+                                                <div className="flex align-items-center justify-content-between mb-1">
+                                                    <span className="text-xs font-medium text-color-secondary uppercase">Batch</span>
+                                                    {isBatchSelected && (
+                                                        <span className="flex align-items-center gap-1 text-xs font-medium" style={{ color: '#3b82f6' }}>
+                                                            <i className="pi pi-check-circle" />
+                                                            SELECTED
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="text-lg font-bold mb-1">{batch?.batch_no || '-'}</div>
+                                                <div className="text-xs text-color-secondary uppercase">Item Code</div>
+                                                <div className="font-semibold">{batch?.item_code || selectedItem?.itemCode || '-'}</div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                             </div>
-                        </div>
-                        <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
-                            <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
-                                Stable
-                            </h6>
-                            <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
-                                {stable}
+                        ) : (
+                            <p className="p-2 m-0">No batches found.</p>
+                        )}
+                    </TabPanel>
+                    <TabPanel header={renderTabHeader('Weighing', weighingCount)} pt={tabPanelPt}>
+                        <div className="flex flex-column gap-3 pt-2">
+                            <div className="flex gap-3">
+                                <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
+                                    <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
+                                        Live
+                                    </h6>
+                                    <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
+                                        {live}
+                                    </div>
+                                </div>
+                                <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
+                                    <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
+                                        Stable
+                                    </h6>
+                                    <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
+                                        {stable}
+                                    </div>
+                                </div>
                             </div>
+                            <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
+                                <span>Required Qty</span>
+                                <span className="font-bold">{formatQuantity(selectedItem?.requiredQty)}</span>
+                            </div>
+                            <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
+                                <span>Scale Status</span>
+                                <span className="font-bold" style={{ color: portStatus === 'connected' ? 'var(--green-500)' : 'var(--red-500)' }}>
+                                    {(portStatus || 'disconnected').toUpperCase()}
+                                </span>
+                            </div>
+                            <Button label="Accept" onClick={handleAccept} disabled={!selectedItem || Number.isNaN(Number(stable)) || Number.isNaN(Number(selectedItem?.requiredQty)) || Math.abs(Number(stable) - Number(selectedItem.requiredQty)) > 0.01}></Button>
                         </div>
-                    </div>
-                    <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
-                        <span>Scale Status</span>
-                        <span className="font-bold" style={{ color: portStatus === 'connected' ? 'var(--green-500)' : 'var(--red-500)' }}>
-                            {(portStatus || 'disconnected').toUpperCase()}
-                        </span>
-                    </div>
-                    <Button label="Accept" onClick={handleAccept} disabled={!selectedItem || Number.isNaN(Number(stable)) || Number.isNaN(Number(selectedItem?.requiredQty)) || Math.abs(Number(stable) - Number(selectedItem.requiredQty)) > 0.01}></Button>
-                </div>
+                    </TabPanel>
+                    <TabPanel header={renderTabHeader('BarCodes', barcodeCount)} pt={tabPanelPt}>
+                        <div className="flex flex-column gap-2 p-2">
+                            <div className="text-sm text-color-secondary">
+                                Item Code: <span className="font-bold text-color">{selectedItem?.itemCode || '-'}</span>
+                            </div>
+                            <p className="m-0 text-color-secondary">No barcodes found.</p>
+                        </div>
+                    </TabPanel>
+                </TabView>
             </Sidebar>
         </React.Fragment>
     );

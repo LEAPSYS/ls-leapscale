@@ -59,7 +59,22 @@ else
 fi
 
 if [[ "$BUMP" != "none" ]]; then
-    NEXT_VERSION=$(npm version "$BUMP" --no-git-tag-version | tr -d 'v')
+    if [[ "$TARGET_ENV" == "uat" ]]; then
+        CURRENT_VERSION=$(node -p "require('./package.json').version")
+        if [[ "$BUMP" == "patch" ]]; then
+            if [[ "$CURRENT_VERSION" == *"-uat."* ]]; then
+                NEXT_VERSION=$(npm version prerelease --preid=uat --no-git-tag-version | tr -d 'v')
+            else
+                NEXT_VERSION=$(npm version prepatch --preid=uat --no-git-tag-version | tr -d 'v')
+            fi
+        elif [[ "$BUMP" == "minor" ]]; then
+            NEXT_VERSION=$(npm version preminor --preid=uat --no-git-tag-version | tr -d 'v')
+        else
+            NEXT_VERSION=$(npm version premajor --preid=uat --no-git-tag-version | tr -d 'v')
+        fi
+    else
+        NEXT_VERSION=$(npm version "$BUMP" --no-git-tag-version | tr -d 'v')
+    fi
     git add package.json package-lock.json
     git commit -m "chore: release v${NEXT_VERSION}"
     git tag "v${NEXT_VERSION}"
@@ -75,26 +90,30 @@ else
     fi
 fi
 
-echo "VITE_BASE_URL=${BASE_URL}" > .env
+printf "VITE_BASE_URL=%s\nVITE_APP_ENV=%s\n" "${BASE_URL}" "${TARGET_ENV}" > .env
 echo "Building ${TAG} for ${TARGET_ENV} (${BASE_URL})..."
 
 rm -rf dist
 npm ci
-npm run build:linux:arm64
+if [[ "$TARGET_ENV" == "uat" ]]; then
+    npm run build && npx electron-builder --linux AppImage --arm64 -c.publish.channel=uat
+else
+    npm run build:linux:arm64
+fi
 
 cd dist
 shopt -s nullglob
-SUM_TARGETS=( *.AppImage latest-linux*.yml )
+SUM_TARGETS=( *.AppImage *-linux*.yml )
 sha256sum "${SUM_TARGETS[@]}" > SHA256SUMS.txt
 cat SHA256SUMS.txt
 cd "$SCRIPT_DIR"
 
-ASSETS=( dist/*.AppImage dist/latest-linux*.yml dist/SHA256SUMS.txt )
+ASSETS=( dist/*.AppImage dist/*-linux*.yml dist/SHA256SUMS.txt )
 shopt -u nullglob
 
 if command -v gh &> /dev/null; then
     echo "Uploading release assets via GitHub CLI..."
-    GH_FLAGS=(--title "ls-leapscale ${TAG}" --notes "Raspberry Pi ARM64 AppImage release (${TARGET_ENV})")
+    GH_FLAGS=(--title "ls-leapscale ${TAG} (${TARGET_ENV})" --notes "Raspberry Pi ARM64 AppImage release (${TARGET_ENV})")
     if [[ "$PRERELEASE" == "true" ]]; then
         GH_FLAGS+=(--prerelease)
     fi

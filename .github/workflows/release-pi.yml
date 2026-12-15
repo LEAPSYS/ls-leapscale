@@ -48,7 +48,23 @@ jobs:
         id: meta
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.bump }}" != "none" ]; then
-            NEXT_VERSION=$(npm version "${{ inputs.bump }}" --no-git-tag-version | tr -d 'v')
+            BUMP_TYPE="${{ inputs.bump }}"
+            if [ "${{ inputs.environment }}" = "uat" ]; then
+              CURRENT_VERSION=$(node -p "require('./package.json').version")
+              if [ "$BUMP_TYPE" = "patch" ]; then
+                if [[ "$CURRENT_VERSION" == *"-uat."* ]]; then
+                  NEXT_VERSION=$(npm version prerelease --preid=uat --no-git-tag-version | tr -d 'v')
+                else
+                  NEXT_VERSION=$(npm version prepatch --preid=uat --no-git-tag-version | tr -d 'v')
+                fi
+              elif [ "$BUMP_TYPE" = "minor" ]; then
+                NEXT_VERSION=$(npm version preminor --preid=uat --no-git-tag-version | tr -d 'v')
+              else
+                NEXT_VERSION=$(npm version premajor --preid=uat --no-git-tag-version | tr -d 'v')
+              fi
+            else
+              NEXT_VERSION=$(npm version "$BUMP_TYPE" --no-git-tag-version | tr -d 'v')
+            fi
             git config user.name "PK (github-action)"
             git config user.email "monpushp@gmail.com"
             git add package.json package-lock.json
@@ -68,31 +84,38 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.environment }}" = "uat" ]; then
             BASE_URL="https://orbit-uat.leapsys.in"
+            APP_ENV="uat"
           else
             BASE_URL="${{ vars.VITE_BASE_URL || 'https://orbit-prd.leapsys.in' }}"
+            APP_ENV="prd"
           fi
-          echo "VITE_BASE_URL=${BASE_URL}" > .env
-          echo "Configured VITE_BASE_URL=${BASE_URL}"
+          printf "VITE_BASE_URL=%s\nVITE_APP_ENV=%s\n" "${BASE_URL}" "${APP_ENV}" > .env
+          echo "Configured VITE_BASE_URL=${BASE_URL} (VITE_APP_ENV=${APP_ENV})"
 
       - name: Install dependencies
         run: npm ci
 
       - name: Build Raspberry Pi ARM64 AppImage
-        run: npm run build:linux:arm64
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.environment }}" = "uat" ]; then
+            npm run build && npx electron-builder --linux AppImage --arm64 -c.publish.channel=uat
+          else
+            npm run build:linux:arm64
+          fi
 
       - name: Generate SHA256 checksums
         run: |
           cd dist
-          sha256sum *.AppImage latest-linux*.yml > SHA256SUMS.txt
+          sha256sum *.AppImage *-linux*.yml > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "ls-leapscale ${{ steps.meta.outputs.tag }}"
+          name: "ls-leapscale ${{ steps.meta.outputs.tag }} (${{ inputs.environment }})"
           prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.environment == 'uat' }}
           files: |
             dist/*.AppImage
-            dist/latest-linux*.yml
+            dist/*-linux*.yml
             dist/SHA256SUMS.txt

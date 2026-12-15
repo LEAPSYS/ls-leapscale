@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 const appVersion = import.meta.env.VITE_APP_VERSION || '1.0.0';
+const isUat = (import.meta.env.VITE_APP_ENV || '').toLowerCase() === 'uat' || String(appVersion).includes('-uat');
 const LONG_PRESS_MS = 10000;
 
 export default function Brand() {
@@ -47,6 +48,11 @@ export default function Brand() {
         >
             <h2 className="m-0 text-blue-900">LEAPSCALE</h2>
             <span className="pl-2">{appVersion}</span>
+            {isUat && (
+                <span className="ml-2 px-2 py-1 border-round text-xs font-bold" style={{ backgroundColor: '#f59e0b', color: '#ffffff' }}>
+                    UAT
+                </span>
+            )}
         </div>
     );
 }

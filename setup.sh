@@ -7,6 +7,7 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/LEAPSYS/ls-leapscale/refs/heads/master/setup.sh | bash
+#   ./setup.sh --env uat
 #   ./setup.sh --version v1.0.2 --base-url https://orbit-uat.leapsys.in
 #   GITHUB_TOKEN=<token> ./setup.sh   # required only if repo is private
 # -----------------------------
@@ -14,6 +15,7 @@
 set -euo pipefail
 
 REPO="LEAPSYS/ls-leapscale"
+TARGET_ENV="prd"
 VERSION="latest"
 BASE_URL_OVERRIDE=""
 ENABLE_AUTOSTART=true
@@ -22,6 +24,10 @@ APPIMAGE_DEST="${INSTALL_DIR}/ls-leapscale.AppImage"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --env)
+            TARGET_ENV="${2:-prd}"
+            shift 2
+            ;;
         --version)
             VERSION="${2:-latest}"
             shift 2
@@ -82,13 +88,20 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
 fi
 
 if [[ "$VERSION" == "latest" ]]; then
-    API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+    if [[ "$TARGET_ENV" == "uat" ]]; then
+        echo "Fetching latest UAT release metadata from ${REPO}..."
+        RELEASES_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" "https://api.github.com/repos/${REPO}/releases?per_page=30")
+        RELEASE_JSON=$(printf '%s' "$RELEASES_JSON" | python3 -c 'import json,sys; releases=json.load(sys.stdin); match=next((r for r in releases if not r.get("draft") and (r.get("prerelease") or "-uat" in r.get("tag_name",""))), None); print(json.dumps(match)) if match else sys.exit(1)')
+    else
+        API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+        echo "Fetching release metadata from ${REPO} (${VERSION})..."
+        RELEASE_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" "$API_URL")
+    fi
 else
     API_URL="https://api.github.com/repos/${REPO}/releases/tags/${VERSION}"
+    echo "Fetching release metadata from ${REPO} (${VERSION})..."
+    RELEASE_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" "$API_URL")
 fi
-
-echo "Fetching release metadata from ${REPO} (${VERSION})..."
-RELEASE_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" "$API_URL")
 
 APPIMAGE_URL=$(echo "$RELEASE_JSON" | grep -oE 'https://[^"]+-arm64\.AppImage' | head -n 1 || true)
 SUMS_URL=$(echo "$RELEASE_JSON" | grep -oE 'https://[^"]+SHA256SUMS\.txt' | head -n 1 || true)
