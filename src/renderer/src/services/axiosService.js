@@ -14,7 +14,7 @@ import axios from 'axios';
 //         if (!config.url.includes('/auth/login')) {
 //             if (token) {
 //                 config.headers.Authorization = `Bearer ${token}`;
-//            
+//
 //         }
 //         return config;
 //     },
@@ -45,10 +45,7 @@ orbitApiClient.interceptors.request.use(
     (config) => {
         const token = localStorage.getItem('access_token');
         const tenantId = localStorage.getItem('tenant_id');
-        const isPublicAuthEndpoint =
-            config.url.includes('/auth/login') ||
-            config.url.includes('/pin-login') ||
-            config.url.includes('/hmi-users');
+        const isPublicAuthEndpoint = config.url.includes('/auth/login') || config.url.includes('/pin-login') || config.url.includes('/hmi-users');
         if (!isPublicAuthEndpoint && token) {
             config.headers.Authorization = `Bearer ${token}`;
         } else if (tenantId) {
@@ -76,7 +73,7 @@ orbitApiClient.interceptors.response.use(
     async (error) => {
         const originalRequest = error.config;
 
-        if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url.includes('/auth/v1/refresh')) {
+        if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url.includes('/auth/api/v1/refresh')) {
             const refreshToken = localStorage.getItem('refresh_token');
             if (!refreshToken) {
                 return Promise.reject(error);
@@ -99,11 +96,15 @@ orbitApiClient.interceptors.response.use(
             isRefreshing = true;
 
             try {
-                const { data } = await orbitApiClient.post('/api/auth/v1/refresh', {
+                const { data } = await orbitApiClient.post('/auth/api/v1/refresh', {
                     refresh_token: refreshToken
                 });
-                const newAccessToken = data?.access_token;
-                const newRefreshToken = data?.refresh_token;
+                const newAccessToken = data?.access_token ?? data?.accessToken;
+                const newRefreshToken = data?.refresh_token ?? data?.refreshToken;
+
+                if (!newAccessToken) {
+                    throw new Error('Missing access token in refresh response');
+                }
 
                 localStorage.setItem('access_token', newAccessToken);
                 if (newRefreshToken) {

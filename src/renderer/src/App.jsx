@@ -163,11 +163,15 @@ export default function App() {
         setRoute('workorderitems');
     };
 
-    const handleConnect = async () => {
-        if (!selectedPort) return;
+    const handleConnect = async (portArg) => {
+        const targetPort = typeof portArg === 'string' ? portArg : selectedPort;
+        if (!targetPort) return;
+        setSelectedPort(targetPort);
         try {
-            await window.api.connectPort(selectedPort);
-            setRoute('workorderitems');
+            await window.api.connectPort(targetPort);
+            if (route === 'connect') {
+                setRoute('workorderitems');
+            }
         } catch (e) {
             console.error('connect error', e);
         }
@@ -207,7 +211,7 @@ export default function App() {
     const handleSelectJobCard = (selectedJobCard) => {
         if (selectedJobCard) {
             setJobCard(selectedJobCard);
-            setRoute('connect');
+            setRoute('workorderitems');
         }
     };
 
@@ -217,7 +221,7 @@ export default function App() {
     };
 
     const handleBackFromWorkOrderItems = () => {
-        setRoute('connect');
+        setRoute('jobcard');
     };
 
     const handleSelectWorkOrderItems = (selectedJobCard) => {
@@ -316,7 +320,7 @@ export default function App() {
                 {route === 'operation' && <Operation onSelect={handleSelectOperation} onLogout={handleLogout} hwId={hwId} />}
                 {route === 'workstation' && <WorkStation onSelect={handleSelectWorkStation} onBack={handleBackFromWorkStation} hwId={hwId} operation={operation} />}
                 {route === 'jobcard' && <JobCard operation={operation} onSelect={handleSelectJobCard} onBack={handleBackFromJobCard} workstation={workstation} hwId={hwId} />}
-                {route === 'workorderitems' && <WorkOrderItems jobCard={jobCard} operation={operation} hwId={hwId} live={live} stable={stable} portStatus={portStatus} onSelect={handleSelectWorkOrderItems} onBack={handleBackFromWorkOrderItems} />}
+                {route === 'workorderitems' && <WorkOrderItems jobCard={jobCard} operation={operation} hwId={hwId} live={live} stable={stable} portStatus={portStatus} ports={ports} selectedPort={selectedPort} onSelectPort={handleConnect} onRefreshPorts={loadPorts} onSelect={handleSelectWorkOrderItems} onBack={handleBackFromWorkOrderItems} />}
                 {route === 'connect' && <Connect ports={ports} selectedPort={selectedPort} onSelectPort={setSelectedPort} onConnect={handleConnect} onRefresh={loadPorts} workstation={workstation} onBack={onBackFromConnect} />}
                 {route === 'dashboard' && <Dashboard live={live} stable={stable} onDisconnect={handleDisconnect} portStatus={portStatus} onBack={onBackFromDashboard} />}
                 <StatusBar networkConnected={networkConnected} activationStatus={activationStatus} hwCode={hwCode} syncing={syncing}></StatusBar>

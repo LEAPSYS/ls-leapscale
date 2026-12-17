@@ -16,6 +16,10 @@ WorkOrderItems.propTypes = {
     live: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     stable: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     portStatus: PropTypes.string,
+    ports: PropTypes.arrayOf(PropTypes.string),
+    selectedPort: PropTypes.string,
+    onSelectPort: PropTypes.func,
+    onRefreshPorts: PropTypes.func,
     onSelect: PropTypes.func.isRequired,
     onBack: PropTypes.func.isRequired
 };
@@ -47,7 +51,7 @@ const getStatusColor = (status, isWeighed) => {
     return ['red', 'failed', 'rejected', 'error'].includes(normalizedStatus) ? 'var(--red-500)' : 'var(--green-500)';
 };
 
-export default function WorkOrderItems({ jobCard, operation, hwId, live, stable, portStatus, onSelect, onBack }) {
+export default function WorkOrderItems({ jobCard, operation, hwId, live, stable, portStatus, ports = [], selectedPort = '', onSelectPort, onRefreshPorts, onSelect, onBack }) {
     const [items, setItems] = React.useState([]);
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState('');
@@ -60,6 +64,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const [barcodeLoading, setBarcodeLoading] = React.useState({});
     const [selectedBarcodes, setSelectedBarcodes] = React.useState({});
     const [activeTabIndex, setActiveTabIndex] = React.useState(0);
+    const [portDrawerVisible, setPortDrawerVisible] = React.useState(false);
     const toast = React.useRef(null);
     const scrollContainerRef = React.useRef(null);
     const dragStateRef = React.useRef({ active: false, startY: 0, startScrollTop: 0, didDrag: false });
@@ -193,6 +198,25 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         [batchesByItem, fetchBarcodes, workOrder, operationName, hwId]
     );
 
+    const buildItemData = React.useCallback(
+        (item, index) => {
+            const key = getItemKey(item, index);
+            const itemName = typeof item?.item_name === 'string' ? item.item_name.trim() : item?.item_name;
+            const description = typeof item?.description === 'string' ? item.description.trim() : item?.description;
+            return {
+                key,
+                idx: item?.idx,
+                itemCode: item?.item_code,
+                itemName: itemName || description || '',
+                requiredQty: item?.required_qty,
+                stockUom: item?.stock_uom || '',
+                status: item?.status,
+                measuredWeight: weighedItems[key]
+            };
+        },
+        [weighedItems]
+    );
+
     const handleItemSelect = React.useCallback(
         (itemData) => {
             setSelectedItem((prev) => (prev?.key === itemData.key ? prev : itemData));
@@ -235,16 +259,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
 
                     if (foundIndex !== -1) {
                         const targetItem = items[foundIndex];
-                        const key = getItemKey(targetItem, foundIndex);
-                        handleItemSelect({
-                            key,
-                            idx: targetItem?.idx,
-                            itemCode: targetItem?.item_code,
-                            itemName: targetItem?.item_name,
-                            requiredQty: targetItem?.required_qty,
-                            status: targetItem?.status,
-                            measuredWeight: weighedItems[key]
-                        });
+                        handleItemSelect(buildItemData(targetItem, foundIndex));
                     }
                 }
             } else if (e.key.length === 1) {
@@ -262,7 +277,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
             window.removeEventListener('keydown', handleKeyDown);
             if (timeoutId) clearTimeout(timeoutId);
         };
-    }, [items, weighedItems, handleItemSelect]);
+    }, [items, buildItemData, handleItemSelect]);
 
     const getTileStyle = (isSelected) => {
         if (isSelected) {
@@ -388,16 +403,8 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                         ) : (
                             <div className="grid p-2">
                                 {items.map((item, index) => {
-                                    const key = getItemKey(item, index);
-                                    const itemData = {
-                                        key,
-                                        idx: item?.idx,
-                                        itemCode: item?.item_code,
-                                        itemName: item?.item_name,
-                                        requiredQty: item?.required_qty,
-                                        status: item?.status,
-                                        measuredWeight: weighedItems[key]
-                                    };
+                                    const itemData = buildItemData(item, index);
+                                    const { key } = itemData;
                                     const isSelected = selectedItem?.key === key;
                                     const isWeighed = itemData.measuredWeight !== undefined;
                                     const statusColor = getStatusColor(itemData.status, isWeighed);
@@ -436,11 +443,14 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                                 <div className="flex align-items-center justify-content-between pt-1" style={{ borderTop: '1px solid var(--surface-200)' }}>
                                                     <div>
                                                         <div className="text-xs text-color-secondary uppercase">Required Qty</div>
-                                                        <div className="font-semibold">{formatQuantity(itemData.requiredQty)}</div>
+                                                        <div className="font-semibold">
+                                                            {formatQuantity(itemData.requiredQty)}
+                                                            {itemData.stockUom ? ` ${itemData.stockUom}` : ''}
+                                                        </div>
                                                     </div>
                                                     <div className="text-right">
                                                         <div className="text-xs text-color-secondary uppercase">Measured</div>
-                                                        <div className="font-semibold">{itemData.measuredWeight ?? '-'}</div>
+                                                        <div className="font-semibold">{itemData.measuredWeight !== undefined ? `${itemData.measuredWeight}${itemData.stockUom ? ` ${itemData.stockUom}` : ''}` : '-'}</div>
                                                     </div>
                                                 </div>
                                             </div>
@@ -452,7 +462,16 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                     </div>
                 </div>
             </main>
-            <Sidebar visible={!!selectedItem} position="right" onHide={() => setSelectedItem(null)} header={selectedItem ? `${selectedItem.itemName || selectedItem.itemCode} (${selectedItem.itemCode || '-'})` : ''} style={{ width: '80vw', maxWidth: '100vw' }}>
+            <Sidebar
+                visible={!!selectedItem}
+                position="right"
+                onHide={() => {
+                    setSelectedItem(null);
+                    setPortDrawerVisible(false);
+                }}
+                header={selectedItem ? `${selectedItem.itemName || selectedItem.itemCode} (${selectedItem.itemCode || '-'})` : ''}
+                style={{ width: '80vw', maxWidth: '100vw' }}
+            >
                 <TabView activeIndex={activeTabIndex} onTabChange={(e) => setActiveTabIndex(e.index)}>
                     <TabPanel header={renderTabHeader('Batch', batchCount)} pt={tabPanelPt}>
                         {isSelectedItemBatchLoading ? (
@@ -521,22 +540,32 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                             </div>
                             <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
                                 <span>Required Qty</span>
-                                <span className="font-bold">{formatQuantity(selectedItem?.requiredQty)}</span>
+                                <span className="font-bold">
+                                    {formatQuantity(selectedItem?.requiredQty)}
+                                    {selectedItem?.stockUom ? ` ${selectedItem.stockUom}` : ''}
+                                </span>
                             </div>
                             <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
                                 <span>Scale Status</span>
-                                <span className="font-bold" style={{ color: portStatus === 'connected' ? 'var(--green-500)' : 'var(--red-500)' }}>
-                                    {(portStatus || 'disconnected').toUpperCase()}
-                                </span>
+                                <div className="flex align-items-center gap-2">
+                                    <span className="font-bold" style={{ color: portStatus === 'connected' ? 'var(--green-500)' : 'var(--red-500)' }}>
+                                        {(portStatus || 'disconnected').toUpperCase()}
+                                    </span>
+                                    <Button
+                                        label="Choose Port"
+                                        className="p-button-outlined p-button-sm"
+                                        onClick={() => {
+                                            onRefreshPorts?.();
+                                            setPortDrawerVisible(true);
+                                        }}
+                                    />
+                                </div>
                             </div>
                             <Button label="Accept" onClick={handleAccept} disabled={!selectedItem || Number.isNaN(Number(stable)) || Number.isNaN(Number(selectedItem?.requiredQty)) || Math.abs(Number(stable) - Number(selectedItem.requiredQty)) > 0.01}></Button>
                         </div>
                     </TabPanel>
                     <TabPanel header={renderTabHeader('BarCodes', barcodeCount)} pt={tabPanelPt}>
                         <div className="flex flex-column gap-2 p-2">
-                            <div className="text-sm text-color-secondary">
-                                Item Code: <span className="font-bold text-color">{selectedItem?.itemCode || '-'}</span>
-                            </div>
                             {isSelectedItemBarcodeLoading ? (
                                 <p className="m-0">Loading barcodes...</p>
                             ) : selectedItemBarcodes && selectedItemBarcodes.length > 0 ? (
@@ -546,8 +575,10 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                         const lotKey = `${lot?.lotNo || ''}-${lot?.batchNo || ''}-${lot?.barCode || lotIndex}`;
                                         const isBarcodeSelected = selectedBarcode && (selectedBarcode?.barCode || selectedBarcode?.qrCode || selectedBarcode?.lotNo) === (lot?.barCode || lot?.qrCode || lot?.lotNo) && (selectedBarcode?.batchNo || '') === (lot?.batchNo || '');
 
+                                        const barcodeStatusColor = getStatusColor(lot?.status, isBarcodeSelected);
+
                                         return (
-                                            <div className="col-12 md:col-6 lg:col-4" key={lotKey}>
+                                            <div className="col-12" key={lotKey}>
                                                 <div
                                                     style={{ ...getTileStyle(isBarcodeSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
                                                     className="border-round-lg p-2 cursor-pointer h-full flex flex-column justify-content-between"
@@ -563,7 +594,10 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                                 >
                                                     <div>
                                                         <div className="flex align-items-center justify-content-between mb-1">
-                                                            <span className="text-xs font-medium text-color-secondary uppercase">Barcode</span>
+                                                            <div className="flex align-items-center gap-2">
+                                                                <i className="pi pi-circle-fill" aria-label={lot?.status || (isBarcodeSelected ? 'Selected' : 'Pending')} style={{ color: barcodeStatusColor, fontSize: '0.75rem' }}></i>
+                                                                <span className="text-xs font-medium text-color-secondary uppercase">Barcode</span>
+                                                            </div>
                                                             {isBarcodeSelected && (
                                                                 <span className="flex align-items-center gap-1 text-xs font-medium" style={{ color: '#3b82f6' }}>
                                                                     <i className="pi pi-check-circle" />
@@ -596,6 +630,50 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                         </div>
                     </TabPanel>
                 </TabView>
+            </Sidebar>
+            <Sidebar
+                visible={portDrawerVisible}
+                position="right"
+                onHide={() => setPortDrawerVisible(false)}
+                header="Choose Port"
+                icons={<Button icon="pi pi-refresh" rounded outlined aria-label="Refresh ports" className="mr-2" style={{ width: '2rem', height: '2rem' }} onClick={() => onRefreshPorts?.()} />}
+                pt={{ closeButton: { style: { border: '1px solid var(--surface-400)', borderRadius: '50%' } } }}
+                style={{ width: '50vw', maxWidth: '100vw' }}
+            >
+                <div className="flex flex-column gap-2 p-2">
+                    {ports.length === 0 ? (
+                        <p className="m-0 p-2 text-color-secondary">No ports available.</p>
+                    ) : (
+                        <div className="grid">
+                            {ports.map((port) => {
+                                const isPortSelected = selectedPort === port;
+                                return (
+                                    <div className="col-12" key={port}>
+                                        <div
+                                            style={{ ...getTileStyle(isPortSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
+                                            className="border-round-lg p-3 cursor-pointer flex align-items-center justify-content-between font-bold"
+                                            onClick={() => {
+                                                onSelectPort?.(port);
+                                                setPortDrawerVisible(false);
+                                            }}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                    e.preventDefault();
+                                                    onSelectPort?.(port);
+                                                    setPortDrawerVisible(false);
+                                                }
+                                            }}
+                                            role="button"
+                                            tabIndex={0}
+                                        >
+                                            <span>{port}</span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
             </Sidebar>
         </React.Fragment>
     );
