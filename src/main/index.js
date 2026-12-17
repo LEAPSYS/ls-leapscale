@@ -35,7 +35,7 @@ const fs = require('fs/promises');
 const path = require('path');
 
 function createWindow() {
-    const isFullscreen = true;
+    const isFullscreen = false;
 
     mainWindow = new BrowserWindow({
         show: false,

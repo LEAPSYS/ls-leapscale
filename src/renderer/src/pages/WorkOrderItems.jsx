@@ -56,6 +56,9 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const [batchesByItem, setBatchesByItem] = React.useState({});
     const [batchLoading, setBatchLoading] = React.useState({});
     const [selectedBatches, setSelectedBatches] = React.useState({});
+    const [barcodesByItem, setBarcodesByItem] = React.useState({});
+    const [barcodeLoading, setBarcodeLoading] = React.useState({});
+    const [selectedBarcodes, setSelectedBarcodes] = React.useState({});
     const [activeTabIndex, setActiveTabIndex] = React.useState(0);
     const toast = React.useRef(null);
     const scrollContainerRef = React.useRef(null);
@@ -115,9 +118,45 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         setSelectedItem(null);
     };
 
+    const fetchBarcodes = React.useCallback(
+        async (rowData, batches) => {
+            if (!rowData?.key || barcodesByItem[rowData.key]) return;
+
+            const batchNos = (Array.isArray(batches) ? batches : []).map((batch) => batch?.batch_no ?? batch?.name).filter((val) => typeof val === 'string' && val.trim() !== '');
+
+            if (batchNos.length === 0) {
+                setBarcodesByItem((prev) => ({ ...prev, [rowData.key]: [] }));
+                return;
+            }
+
+            try {
+                setBarcodeLoading((prev) => ({ ...prev, [rowData.key]: true }));
+                const searchCriteria = {
+                    lotNo: batchNos.join(',')
+                };
+                if (rowData.itemCode) {
+                    searchCriteria.productCode = rowData.itemCode;
+                }
+                const response = await apiService.searchHorizonLots(searchCriteria);
+                const data = response?.data?.data || response?.data || response;
+                setBarcodesByItem((prev) => ({ ...prev, [rowData.key]: Array.isArray(data) ? data : [] }));
+            } catch (fetchError) {
+                console.error('Error fetching lot details from horizon:', fetchError);
+                setBarcodesByItem((prev) => ({ ...prev, [rowData.key]: [] }));
+            } finally {
+                setBarcodeLoading((prev) => ({ ...prev, [rowData.key]: false }));
+            }
+        },
+        [barcodesByItem]
+    );
+
     const fetchBatches = React.useCallback(
         async (rowData) => {
-            if (!rowData?.key || batchesByItem[rowData.key]) return;
+            if (!rowData?.key) return;
+            if (batchesByItem[rowData.key]) {
+                fetchBarcodes(rowData, batchesByItem[rowData.key]);
+                return;
+            }
 
             try {
                 setBatchLoading((prev) => ({ ...prev, [rowData.key]: true }));
@@ -140,15 +179,18 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                     }
                 });
                 const data = response?.data?.data || response?.data || response;
-                setBatchesByItem((prev) => ({ ...prev, [rowData.key]: Array.isArray(data) ? data : [] }));
+                const batches = Array.isArray(data) ? data : [];
+                setBatchesByItem((prev) => ({ ...prev, [rowData.key]: batches }));
+                fetchBarcodes(rowData, batches);
             } catch (fetchError) {
                 console.error('Error fetching batches:', fetchError);
                 setBatchesByItem((prev) => ({ ...prev, [rowData.key]: [] }));
+                setBarcodesByItem((prev) => ({ ...prev, [rowData.key]: [] }));
             } finally {
                 setBatchLoading((prev) => ({ ...prev, [rowData.key]: false }));
             }
         },
-        [batchesByItem, workOrder, operationName, hwId]
+        [batchesByItem, fetchBarcodes, workOrder, operationName, hwId]
     );
 
     const handleItemSelect = React.useCallback(
@@ -235,7 +277,10 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const selectedBatch = selectedItem ? selectedBatches[selectedItem.key] : null;
     const batchCount = Array.isArray(selectedItemBatches) ? selectedItemBatches.length : 0;
     const weighingCount = selectedItem && weighedItems[selectedItem.key] !== undefined ? 1 : 0;
-    const barcodeCount = 0;
+    const selectedItemBarcodes = selectedItem ? barcodesByItem[selectedItem.key] : [];
+    const isSelectedItemBarcodeLoading = selectedItem ? Boolean(barcodeLoading[selectedItem.key]) : false;
+    const selectedBarcode = selectedItem ? selectedBarcodes[selectedItem.key] : null;
+    const barcodeCount = Array.isArray(selectedItemBarcodes) ? selectedItemBarcodes.length : 0;
 
     const renderTabHeader = (label, count) => (
         <React.Fragment>
@@ -492,7 +537,62 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                             <div className="text-sm text-color-secondary">
                                 Item Code: <span className="font-bold text-color">{selectedItem?.itemCode || '-'}</span>
                             </div>
-                            <p className="m-0 text-color-secondary">No barcodes found.</p>
+                            {isSelectedItemBarcodeLoading ? (
+                                <p className="m-0">Loading barcodes...</p>
+                            ) : selectedItemBarcodes && selectedItemBarcodes.length > 0 ? (
+                                <div className="grid">
+                                    {selectedItemBarcodes.map((lot, lotIndex) => {
+                                        const barcodeValue = lot?.barCode || lot?.qrCode || lot?.lotNo || '-';
+                                        const lotKey = `${lot?.lotNo || ''}-${lot?.batchNo || ''}-${lot?.barCode || lotIndex}`;
+                                        const isBarcodeSelected = selectedBarcode && (selectedBarcode?.barCode || selectedBarcode?.qrCode || selectedBarcode?.lotNo) === (lot?.barCode || lot?.qrCode || lot?.lotNo) && (selectedBarcode?.batchNo || '') === (lot?.batchNo || '');
+
+                                        return (
+                                            <div className="col-12 md:col-6 lg:col-4" key={lotKey}>
+                                                <div
+                                                    style={{ ...getTileStyle(isBarcodeSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
+                                                    className="border-round-lg p-2 cursor-pointer h-full flex flex-column justify-content-between"
+                                                    onClick={() => selectedItem && setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lot }))}
+                                                    onKeyDown={(e) => {
+                                                        if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
+                                                            e.preventDefault();
+                                                            setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lot }));
+                                                        }
+                                                    }}
+                                                    role="button"
+                                                    tabIndex={0}
+                                                >
+                                                    <div>
+                                                        <div className="flex align-items-center justify-content-between mb-1">
+                                                            <span className="text-xs font-medium text-color-secondary uppercase">Barcode</span>
+                                                            {isBarcodeSelected && (
+                                                                <span className="flex align-items-center gap-1 text-xs font-medium" style={{ color: '#3b82f6' }}>
+                                                                    <i className="pi pi-check-circle" />
+                                                                    SELECTED
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-lg font-bold mb-1">{barcodeValue}</div>
+                                                        <div className="text-xs text-color-secondary uppercase">Batch No</div>
+                                                        <div className="font-semibold mb-1">{lot?.batchNo || '-'}</div>
+                                                    </div>
+                                                    <div className="flex align-items-center justify-content-between pt-1" style={{ borderTop: '1px solid var(--surface-200)' }}>
+                                                        <div>
+                                                            <div className="text-xs text-color-secondary uppercase">Qty</div>
+                                                            <div className="font-semibold">{lot?.barCodeQty ?? lot?.qty ?? '-'}</div>
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <div className="text-xs text-color-secondary uppercase">Bin / Loc</div>
+                                                            <div className="font-semibold">{lot?.binCode || lot?.storageLoc || '-'}</div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <p className="m-0 text-color-secondary">No barcodes found.</p>
+                            )}
                         </div>
                     </TabPanel>
                 </TabView>
