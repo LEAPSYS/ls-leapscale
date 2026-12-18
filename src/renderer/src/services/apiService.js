@@ -34,18 +34,18 @@ const clearTenant = () => {
 };
 
 const getHmiUsers = async () => {
-    return await apiClient.orbitApiClient.get('/hmi/api/hmi/v1/hmi-users');
+    return await apiClient.orbitApiClient.get('/hmi/api/v1/hmi-users');
 };
 
 const loginWithPin = async (username, pin) => {
-    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/pin-login', {
+    return await apiClient.orbitApiClient.post('/hmi/api/v1/pin-login', {
         username,
         pin
     });
 };
 
 const getHmiData = async (params) => {
-    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/get-hmi-data', params);
+    return await apiClient.orbitApiClient.post('/hmi/api/v1/get-hmi-data', params);
 };
 
 const searchHorizonLots = async (searchCriteria) => {
@@ -53,11 +53,11 @@ const searchHorizonLots = async (searchCriteria) => {
 };
 
 const saveHmiDocMaster = async (payload) => {
-    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/doc-master', payload);
+    return await apiClient.orbitApiClient.post('/hmi/api/v1/doc-master', payload);
 };
 
 const getHmiDocStatuses = async (jobCards) => {
-    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/doc-master/statuses', jobCards);
+    return await apiClient.orbitApiClient.post('/hmi/api/v1/doc-master/statuses', jobCards);
 };
 
 export default {

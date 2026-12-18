@@ -189,23 +189,22 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
                             <div className="grid p-2">
                                 {jobCards.map((jobCard, index) => {
                                     const details = getJobCardDetails(jobCard);
-                                    const isSelected = selected === jobCard;
                                     const jcName = getJobCardName(jobCard);
                                     const statusInfo = getJobCardStatusInfo(docStatuses[jcName]);
                                     return (
                                         <div className="col-12 md:col-6 lg:col-4" key={getJobCardKey(jobCard, index)}>
                                             <div style={{ ...getStyle(jobCard), borderWidth: '3px', transition: 'all 0.15s ease' }} className="border-round-lg p-2 cursor-pointer" onClick={() => setSelected(jobCard)} role="button" tabIndex={0}>
-                                                <div className="flex flex-column gap-1 mb-1">
+                                                <div className="flex align-items-start justify-content-between mb-1">
                                                     <div className="flex align-items-center gap-2">
+                                                        <span className="flex align-items-center justify-content-center border-round-md" style={{ width: '28px', height: '28px', backgroundColor: '#e0e7ff', color: '#4f46e5' }}>
+                                                            <i className="pi pi-clipboard text-sm" />
+                                                        </span>
+                                                        <span className="text-xs font-medium text-color-secondary uppercase">Job Card</span>
+                                                    </div>
+                                                    <div className="flex align-items-center gap-1">
                                                         <i className="pi pi-circle-fill" aria-label={statusInfo.label} style={{ color: statusInfo.color, fontSize: '0.75rem' }} />
                                                         <span className="text-xs font-medium text-color-secondary uppercase">{statusInfo.label}</span>
                                                     </div>
-                                                    {isSelected && (
-                                                        <span className="flex align-items-center gap-1 text-xs font-medium" style={{ color: '#3b82f6' }}>
-                                                            <i className="pi pi-check-circle" />
-                                                            SELECTED
-                                                        </span>
-                                                    )}
                                                 </div>
                                                 <div className="text-lg font-bold mb-1">{jcName}</div>
                                                 {details && (
