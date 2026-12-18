@@ -75,8 +75,6 @@ export default function WorkStation({ onBack, onSelect, hwId, operation }) {
     };
 
     const getWorkStationName = (ws) => {
-        console.log('TEST');
-        console.log(ws);
         if (typeof ws === 'string') return ws;
         return ws?.name || ws?.workstation || ws?.workstationCode || ws?.id || 'Workstation';
     };
