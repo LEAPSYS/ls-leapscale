@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Badge } from 'primereact/badge';
 import { Button } from 'primereact/button';
+import { Dropdown } from 'primereact/dropdown';
 import { Sidebar } from 'primereact/sidebar';
 import { TabView, TabPanel } from 'primereact/tabview';
 import { Toast } from 'primereact/toast';
@@ -68,8 +69,14 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const [barcodeLoading, setBarcodeLoading] = React.useState({});
     const [selectedBarcodes, setSelectedBarcodes] = React.useState({});
     const [pickedBarcodesByItem, setPickedBarcodesByItem] = React.useState({});
+    const [draftPickedBarcodes, setDraftPickedBarcodes] = React.useState({});
+    const [pendingOpenBag, setPendingOpenBag] = React.useState(null);
     const [activeTabIndex, setActiveTabIndex] = React.useState(0);
-    const [portDrawerVisible, setPortDrawerVisible] = React.useState(false);
+    const [weighingDrawerVisible, setWeighingDrawerVisible] = React.useState(false);
+    const [portDropdownValue, setPortDropdownValue] = React.useState('');
+    const [mockStable, setMockStable] = React.useState(null);
+    const [savingDrawer, setSavingDrawer] = React.useState(false);
+    const [submittingJobCard, setSubmittingJobCard] = React.useState(false);
     const toast = React.useRef(null);
     const scrollContainerRef = React.useRef(null);
     const dragStateRef = React.useRef({ active: false, startY: 0, startScrollTop: 0, didDrag: false });
@@ -213,6 +220,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                 idx: item?.idx,
                 itemCode: item?.item_code,
                 itemName: itemName || description || '',
+                itemDesc: description || '',
                 requiredQty: item?.required_qty,
                 stockUom: item?.stock_uom || '',
                 status: item?.status,
@@ -222,26 +230,51 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         [weighedItems]
     );
 
-    const pickBarcode = React.useCallback((itemKey, lot, lotIndex, toggle = false) => {
-        if (!itemKey || !lot) return;
-        const lotKey = getLotKey(lot, lotIndex);
-        setPickedBarcodesByItem((prev) => {
-            const current = prev[itemKey] || {};
-            if (toggle && current[lotKey]) {
-                const updated = { ...current };
-                delete updated[lotKey];
-                return { ...prev, [itemKey]: updated };
-            }
-            return {
-                ...prev,
-                [itemKey]: {
-                    ...current,
-                    [lotKey]: current[lotKey] || { lot, bagType: null }
+    const pickFullBag = React.useCallback(
+        (itemKey, lot, lotIndex) => {
+            if (!itemKey || !lot) return;
+            const lotKey = getLotKey(lot, lotIndex);
+            const fullQty = Number(lot?.barCodeQty ?? lot?.qty) || 0;
+            let wasUnpicked = false;
+            setDraftPickedBarcodes((prev) => {
+                if (prev[lotKey]?.bagType === 'full') {
+                    wasUnpicked = true;
+                    const updated = { ...prev };
+                    delete updated[lotKey];
+                    return updated;
                 }
-            };
-        });
-        setSelectedBarcodes((prev) => ({ ...prev, [itemKey]: lot }));
-    }, []);
+                return {
+                    ...prev,
+                    [lotKey]: { lot, bagType: 'full', weighedQty: fullQty }
+                };
+            });
+            setSelectedBarcodes((prev) => {
+                if (wasUnpicked) {
+                    const updated = { ...prev };
+                    delete updated[itemKey];
+                    return updated;
+                }
+                return { ...prev, [itemKey]: lotKey };
+            });
+            if (pendingOpenBag?.itemKey === itemKey && pendingOpenBag?.lotKey === lotKey) {
+                setPendingOpenBag(null);
+            }
+        },
+        [pendingOpenBag]
+    );
+
+    const selectOpenBagForWeighing = React.useCallback(
+        (itemKey, lot, lotIndex) => {
+            if (!itemKey || !lot) return;
+            const lotKey = getLotKey(lot, lotIndex);
+            setSelectedBarcodes((prev) => ({ ...prev, [itemKey]: lotKey }));
+            setPendingOpenBag({ itemKey, lotKey, lot });
+            setMockStable(null);
+            onRefreshPorts?.();
+            setWeighingDrawerVisible(true);
+        },
+        [onRefreshPorts]
+    );
 
     const unpickBarcode = React.useCallback((itemKey, lotKey) => {
         if (!itemKey || !lotKey) return;
@@ -252,31 +285,29 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
             delete updated[lotKey];
             return { ...prev, [itemKey]: updated };
         });
-    }, []);
-
-    const setPickedBarcodeBagType = React.useCallback((itemKey, lotKey, bagType) => {
-        if (!itemKey || !lotKey) return;
-        setPickedBarcodesByItem((prev) => {
-            const current = prev[itemKey] || {};
-            const entry = current[lotKey];
-            if (!entry) return prev;
-            return {
-                ...prev,
-                [itemKey]: {
-                    ...current,
-                    [lotKey]: { ...entry, bagType }
-                }
-            };
+        setDraftPickedBarcodes((prev) => {
+            if (!prev[lotKey]) return prev;
+            const updated = { ...prev };
+            delete updated[lotKey];
+            return updated;
         });
     }, []);
 
     const handleItemSelect = React.useCallback(
         (itemData) => {
             setSelectedItem((prev) => (prev?.key === itemData.key ? prev : itemData));
+            setDraftPickedBarcodes(pickedBarcodesByItem[itemData.key] || {});
+            setSelectedBarcodes((prev) => {
+                const updated = { ...prev };
+                delete updated[itemData.key];
+                return updated;
+            });
+            setPendingOpenBag(null);
+            setWeighingDrawerVisible(false);
             setActiveTabIndex(0);
             fetchBatches(itemData);
         },
-        [fetchBatches]
+        [fetchBatches, pickedBarcodesByItem]
     );
 
     React.useEffect(() => {
@@ -308,8 +339,9 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                     const itemBarcodes = barcodesByItem[selectedItem.key] || [];
                     const matchedLotIndex = itemBarcodes.findIndex((lot) => [lot?.barCode, lot?.qrCode, lot?.lotNo].some((val) => String(val || '').toLowerCase() === normalizedQuery));
                     if (matchedLotIndex !== -1) {
-                        pickBarcode(selectedItem.key, itemBarcodes[matchedLotIndex], matchedLotIndex, false);
-                        setActiveTabIndex(0);
+                        const matchedLot = itemBarcodes[matchedLotIndex];
+                        setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: getLotKey(matchedLot, matchedLotIndex) }));
+                        setActiveTabIndex(1);
                         return;
                     }
                 }
@@ -341,7 +373,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
             window.removeEventListener('keydown', handleKeyDown);
             if (timeoutId) clearTimeout(timeoutId);
         };
-    }, [items, selectedItem, barcodesByItem, buildItemData, handleItemSelect, pickBarcode]);
+    }, [items, selectedItem, barcodesByItem, buildItemData, handleItemSelect]);
 
     const getTileStyle = (isSelected) => {
         if (isSelected) {
@@ -355,11 +387,116 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const isSelectedItemBatchLoading = selectedItem ? Boolean(batchLoading[selectedItem.key]) : false;
     const selectedBatch = selectedItem ? selectedBatches[selectedItem.key] : null;
     const batchCount = Array.isArray(selectedItemBatches) ? selectedItemBatches.length : 0;
-    const weighingCount = selectedItem && weighedItems[selectedItem.key] !== undefined ? 1 : 0;
     const selectedItemBarcodes = selectedItem ? barcodesByItem[selectedItem.key] : [];
     const isSelectedItemBarcodeLoading = selectedItem ? Boolean(barcodeLoading[selectedItem.key]) : false;
     const selectedBarcode = selectedItem ? selectedBarcodes[selectedItem.key] : null;
     const barcodeCount = Array.isArray(selectedItemBarcodes) ? selectedItemBarcodes.length : 0;
+    const totalMeasuredWeight = Object.values(draftPickedBarcodes).reduce((sum, entry) => {
+        if (entry.bagType === 'full') {
+            return sum + (Number(entry.lot?.barCodeQty ?? entry.lot?.qty) || 0);
+        }
+        if (entry.bagType === 'open') {
+            return sum + (Number(entry.weighedQty) || 0);
+        }
+        return sum;
+    }, 0);
+    const requiredWeight = Number(selectedItem?.requiredQty) || 0;
+    const remainingWeight = Math.max(0, requiredWeight - totalMeasuredWeight);
+    const excessWeight = Math.max(0, totalMeasuredWeight - requiredWeight);
+    const greenPercent = excessWeight > 0 ? (requiredWeight > 0 ? (requiredWeight / totalMeasuredWeight) * 100 : 0) : requiredWeight > 0 ? Math.min(100, (totalMeasuredWeight / requiredWeight) * 100) : 0;
+    const redPercent = excessWeight > 0 ? (requiredWeight > 0 ? (excessWeight / totalMeasuredWeight) * 100 : 100) : 0;
+    const activeOpenBag = pendingOpenBag && selectedItem && pendingOpenBag.itemKey === selectedItem.key ? pendingOpenBag : null;
+    const weighingTargetQty = activeOpenBag ? remainingWeight : Number(selectedItem?.requiredQty);
+    const effectiveStable = mockStable !== null ? mockStable : stable;
+
+    const handleAcceptWeighing = () => {
+        if (!selectedItem) return;
+        const stableNum = Number(effectiveStable);
+        if (Number.isNaN(stableNum)) return;
+
+        if (activeOpenBag) {
+            setDraftPickedBarcodes((prev) => ({
+                ...prev,
+                [activeOpenBag.lotKey]: {
+                    lot: activeOpenBag.lot,
+                    bagType: 'open',
+                    weighedQty: stableNum
+                }
+            }));
+            setPendingOpenBag(null);
+            setMockStable(null);
+            setWeighingDrawerVisible(false);
+            return;
+        }
+
+        handleAccept();
+        setMockStable(null);
+        setWeighingDrawerVisible(false);
+    };
+
+    const canSaveDrawer = Boolean(selectedItem) && requiredWeight > 0 && Math.abs(totalMeasuredWeight - requiredWeight) <= 0.01;
+
+    const handleSaveDrawer = async () => {
+        if (!canSaveDrawer || savingDrawer) return;
+        const measuredFormatted = totalMeasuredWeight.toFixed(3);
+        const pickedBarcodes = Object.values(draftPickedBarcodes).map((entry) => {
+            const lot = entry?.lot || {};
+            const acceptedQty = entry?.bagType === 'full' ? Number(lot?.barCodeQty ?? lot?.qty) || 0 : Number(entry?.weighedQty) || 0;
+            return {
+                batchNo: lot?.batchNo || lot?.lotNo || '',
+                lotNumber: lot?.lotNo || lot?.batchNo || '',
+                barCode: lot?.barCode || lot?.qrCode || lot?.lotNo || '',
+                acceptedQty: acceptedQty.toFixed(3),
+                bagType: entry?.bagType || ''
+            };
+        });
+
+        try {
+            setSavingDrawer(true);
+            await apiService.saveHmiDocDetail({
+                workOrder: workOrder !== '-' ? workOrder : '',
+                idx: selectedItem.idx !== undefined && selectedItem.idx !== null ? String(selectedItem.idx) : '',
+                itemCode: selectedItem.itemCode || '',
+                itemName: selectedItem.itemName || '',
+                itemDesc: selectedItem.itemDesc || '',
+                bomNo: typeof jobCard === 'object' ? jobCard?.bom_no || '' : '',
+                requiredQty: requiredWeight.toFixed(3),
+                measuredQty: measuredFormatted,
+                operation: operationName,
+                lineStatus: 1,
+                itemUom: selectedItem.stockUom || '',
+                pickedBarcodes
+            });
+
+            setPickedBarcodesByItem((prev) => ({ ...prev, [selectedItem.key]: draftPickedBarcodes }));
+            setWeighedItems((prev) => ({ ...prev, [selectedItem.key]: measuredFormatted }));
+            setSelectedItem(null);
+            setDraftPickedBarcodes({});
+            setWeighingDrawerVisible(false);
+            setPendingOpenBag(null);
+        } catch (saveError) {
+            console.error('Error saving HmiDocDetail:', saveError);
+            toast.current?.show({
+                severity: 'error',
+                summary: 'Save Failed',
+                detail: saveError?.response?.data?.message || 'Unable to save item details.',
+                life: 4000
+            });
+        } finally {
+            setSavingDrawer(false);
+        }
+    };
+
+    const handleClearDrawer = () => {
+        if (!selectedItem) return;
+        setDraftPickedBarcodes({});
+        setPendingOpenBag(null);
+        setSelectedBarcodes((prev) => {
+            const updated = { ...prev };
+            delete updated[selectedItem.key];
+            return updated;
+        });
+    };
 
     const renderTabHeader = (label, count) => (
         <React.Fragment>
@@ -429,10 +566,34 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         }
     };
 
+    const handleSubmitJobCard = async () => {
+        if (!allItemsWeighed || submittingJobCard) return;
+        try {
+            setSubmittingJobCard(true);
+            const forQuantity = typeof jobCard === 'object' && jobCard?.for_quantity !== undefined && jobCard?.for_quantity !== null ? String(jobCard.for_quantity) : '';
+            await apiService.submitJobCard({
+                jobCard: jobCardName,
+                operation: operationName,
+                forQuantity
+            });
+            onSelect(jobCard);
+        } catch (submitError) {
+            console.error('Error submitting job card:', submitError);
+            toast.current?.show({
+                severity: 'error',
+                summary: 'Submit Failed',
+                detail: submitError?.response?.data?.message || 'Unable to complete and submit Job Card.',
+                life: 4000
+            });
+        } finally {
+            setSubmittingJobCard(false);
+        }
+    };
+
     const endContent = (
         <React.Fragment>
             <Button label="Back" onClick={onBack} className="p-button-primary p-2 mr-1" />
-            <Button label="Submit" onClick={() => onSelect(jobCard)} className="p-button-success p-2" disabled={!allItemsWeighed} />
+            <Button label="Complete & Submit" onClick={handleSubmitJobCard} loading={submittingJobCard} className="p-button-success p-2" disabled={!allItemsWeighed || submittingJobCard} />
         </React.Fragment>
     );
 
@@ -530,14 +691,63 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                 visible={!!selectedItem}
                 position="right"
                 onHide={() => {
+                    if (selectedItem) {
+                        setSelectedBarcodes((prev) => {
+                            const updated = { ...prev };
+                            delete updated[selectedItem.key];
+                            return updated;
+                        });
+                    }
                     setSelectedItem(null);
-                    setPortDrawerVisible(false);
+                    setDraftPickedBarcodes({});
+                    setWeighingDrawerVisible(false);
+                    setPendingOpenBag(null);
                 }}
                 header={selectedItem ? `${selectedItem.itemName || selectedItem.itemCode} (${selectedItem.itemCode || '-'})` : ''}
+                icons={
+                    <div className="flex align-items-center gap-2 mr-2">
+                        <div
+                            title={`Measured: ${formatQuantity(totalMeasuredWeight)} / Required: ${formatQuantity(requiredWeight)}${excessWeight > 0 ? ` (Excess: +${formatQuantity(excessWeight)})` : ''}`}
+                            style={{
+                                position: 'relative',
+                                width: '180px',
+                                height: '2rem',
+                                backgroundColor: 'var(--surface-300)',
+                                borderRadius: '999px',
+                                overflow: 'hidden',
+                                display: 'flex',
+                                alignItems: 'center',
+                                border: '1px solid var(--surface-400)'
+                            }}
+                        >
+                            <div style={{ width: `${greenPercent}%`, height: '100%', backgroundColor: 'var(--green-500)', transition: 'width 0.25s ease' }} />
+                            {redPercent > 0 && <div style={{ width: `${redPercent}%`, height: '100%', backgroundColor: 'var(--red-500)', transition: 'width 0.25s ease' }} />}
+                            <span
+                                className="text-xs font-bold"
+                                style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: 'var(--text-color)',
+                                    textShadow: '0 0 2px rgba(255,255,255,0.85)',
+                                    pointerEvents: 'none'
+                                }}
+                            >
+                                {formatQuantity(totalMeasuredWeight)} / {formatQuantity(requiredWeight)}
+                                {selectedItem?.stockUom ? ` ${selectedItem.stockUom}` : ''}
+                            </span>
+                        </div>
+                        <Button label="Save" icon="pi pi-check" severity="success" rounded size="small" onClick={handleSaveDrawer} loading={savingDrawer} disabled={!canSaveDrawer || savingDrawer} />
+                        <Button icon="pi pi-undo" rounded outlined severity="secondary" size="small" aria-label="Clear" onClick={handleClearDrawer} disabled={!selectedItem || (Object.keys(draftPickedBarcodes).length === 0 && !activeOpenBag)} />
+                    </div>
+                }
+                pt={{ closeButton: { style: { backgroundColor: 'var(--red-500)', color: '#ffffff', border: '1px solid var(--red-500)', borderRadius: '50%' } } }}
                 style={{ width: '80vw', maxWidth: '100vw' }}
             >
                 <TabView activeIndex={activeTabIndex} onTabChange={(e) => setActiveTabIndex(e.index)}>
-                    <TabPanel header={renderTabHeader('Batch', batchCount)} pt={tabPanelPt}>
+                    <TabPanel header={renderTabHeader('Issued Batch', batchCount)} pt={tabPanelPt}>
                         {isSelectedItemBatchLoading ? (
                             <p className="p-2 m-0">Loading batches...</p>
                         ) : selectedItemBatches && selectedItemBatches.length > 0 ? (
@@ -545,7 +755,6 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                 {selectedItemBatches.map((batch, batchIndex) => {
                                     const batchKey = batch?.batch_no ?? batch?.name ?? batchIndex;
                                     const batchCode = getBatchCode(batch);
-                                    const isBatchSelected = selectedBatch && (selectedBatch?.batch_no ?? selectedBatch?.name) === (batch?.batch_no ?? batch?.name);
                                     const pickedMap = (selectedItem && pickedBarcodesByItem[selectedItem.key]) || {};
                                     const batchPickedEntries = Object.entries(pickedMap).filter(([, entry]) => {
                                         const lotNo = String(entry?.lot?.lotNo || '').trim();
@@ -557,19 +766,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                         <React.Fragment key={batchKey}>
                                             <div className="grid align-items-start">
                                                 <div className="col-12 md:col-5">
-                                                    <div
-                                                        style={{ ...getTileStyle(isBatchSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
-                                                        className="border-round-lg p-3 cursor-pointer"
-                                                        onClick={() => selectedItem && setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }))}
-                                                        onKeyDown={(e) => {
-                                                            if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
-                                                                e.preventDefault();
-                                                                setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }));
-                                                            }
-                                                        }}
-                                                        role="button"
-                                                        tabIndex={0}
-                                                    >
+                                                    <div style={{ ...getTileStyle(false), borderWidth: '3px' }} className="border-round-lg p-3">
                                                         <div className="text-xs font-medium text-color-secondary uppercase">Batch</div>
                                                         <div className="text-lg font-bold mb-2">{batch?.batch_no || '-'}</div>
                                                         <div className="text-xs text-color-secondary uppercase">Item Code</div>
@@ -579,26 +776,25 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                                 <div className="col-12 md:col-7">
                                                     {batchPickedEntries.length === 0 ? (
                                                         <div className="border-round-lg p-3 text-sm text-color-secondary" style={{ border: '2px dashed var(--surface-300)' }}>
-                                                            No barcode picked. Pick from BarCodes tab or scan QR code.
+                                                            Nothing picked. Pick from RM BarCodes tab manually or via QR scanner.
                                                         </div>
                                                     ) : (
                                                         <div className="flex flex-column gap-2">
                                                             {batchPickedEntries.map(([lotKey, entry]) => {
-                                                                const { lot, bagType } = entry;
+                                                                const { lot, bagType, weighedQty } = entry;
                                                                 const barcodeValue = lot?.barCode || lot?.qrCode || lot?.lotNo || '-';
-                                                                const qtyValue = lot?.barCodeQty ?? lot?.qty ?? '-';
+                                                                const displayQty = bagType === 'open' ? `${formatQuantity(weighedQty)}${selectedItem?.stockUom ? ` ${selectedItem.stockUom}` : ''}` : (lot?.barCodeQty ?? lot?.qty ?? '-');
 
                                                                 return (
-                                                                    <div key={lotKey} style={{ ...getTileStyle(Boolean(bagType)), borderWidth: '2px', borderStyle: 'solid', transition: 'all 0.15s ease' }} className="border-round-lg p-2 flex align-items-center justify-content-between gap-2">
+                                                                    <div key={lotKey} style={{ ...getTileStyle(true), borderWidth: '2px', borderStyle: 'solid', transition: 'all 0.15s ease' }} className="border-round-lg p-2 flex align-items-center justify-content-between gap-2">
                                                                         <div>
                                                                             <div className="text-xs font-medium text-color-secondary uppercase">Barcode</div>
                                                                             <div className="font-bold mb-1">{barcodeValue}</div>
                                                                             <div className="text-xs font-medium text-color-secondary uppercase">Qty</div>
-                                                                            <div className="font-semibold">{qtyValue}</div>
+                                                                            <div className="font-semibold">{displayQty}</div>
                                                                         </div>
                                                                         <div className="flex align-items-center gap-2">
-                                                                            <Button label="Open Bag" size="small" outlined={bagType !== 'open'} severity={bagType === 'open' ? 'primary' : 'secondary'} onClick={() => selectedItem && setPickedBarcodeBagType(selectedItem.key, lotKey, 'open')} />
-                                                                            <Button label="Full Bag" size="small" outlined={bagType !== 'full'} severity={bagType === 'full' ? 'primary' : 'secondary'} onClick={() => selectedItem && setPickedBarcodeBagType(selectedItem.key, lotKey, 'full')} />
+                                                                            <Badge value={bagType === 'full' ? 'FULL BAG' : 'OPEN BAG'} severity={bagType === 'full' ? 'success' : 'info'} />
                                                                             <Button icon="pi pi-times" rounded text severity="secondary" aria-label="Remove picked barcode" onClick={() => selectedItem && unpickBarcode(selectedItem.key, lotKey)} />
                                                                         </div>
                                                                     </div>
@@ -617,53 +813,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                             <p className="p-2 m-0">No batches found.</p>
                         )}
                     </TabPanel>
-                    <TabPanel header={renderTabHeader('Weighing', weighingCount)} pt={tabPanelPt}>
-                        <div className="flex flex-column gap-3 pt-2">
-                            <div className="flex gap-3">
-                                <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
-                                    <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
-                                        Live
-                                    </h6>
-                                    <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
-                                        {live}
-                                    </div>
-                                </div>
-                                <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
-                                    <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
-                                        Stable
-                                    </h6>
-                                    <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
-                                        {stable}
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
-                                <span>Required Qty</span>
-                                <span className="font-bold">
-                                    {formatQuantity(selectedItem?.requiredQty)}
-                                    {selectedItem?.stockUom ? ` ${selectedItem.stockUom}` : ''}
-                                </span>
-                            </div>
-                            <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
-                                <span>Scale Status</span>
-                                <div className="flex align-items-center gap-2">
-                                    <span className="font-bold" style={{ color: portStatus === 'connected' ? 'var(--green-500)' : 'var(--red-500)' }}>
-                                        {(portStatus || 'disconnected').toUpperCase()}
-                                    </span>
-                                    <Button
-                                        label="Choose Port"
-                                        className="p-button-outlined p-button-sm"
-                                        onClick={() => {
-                                            onRefreshPorts?.();
-                                            setPortDrawerVisible(true);
-                                        }}
-                                    />
-                                </div>
-                            </div>
-                            <Button label="Accept" onClick={handleAccept} disabled={!selectedItem || Number.isNaN(Number(stable)) || Number.isNaN(Number(selectedItem?.requiredQty)) || Math.abs(Number(stable) - Number(selectedItem.requiredQty)) > 0.01}></Button>
-                        </div>
-                    </TabPanel>
-                    <TabPanel header={renderTabHeader('BarCodes', barcodeCount)} pt={tabPanelPt}>
+                    <TabPanel header={renderTabHeader('RM BarCodes', barcodeCount)} pt={tabPanelPt}>
                         <div className="flex flex-column gap-2 p-2">
                             {isSelectedItemBarcodeLoading ? (
                                 <p className="m-0">Loading barcodes...</p>
@@ -672,51 +822,79 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                     {selectedItemBarcodes.map((lot, lotIndex) => {
                                         const barcodeValue = lot?.barCode || lot?.qrCode || lot?.lotNo || '-';
                                         const lotKey = getLotKey(lot, lotIndex);
-                                        const isBarcodePicked = Boolean(selectedItem && pickedBarcodesByItem[selectedItem.key]?.[lotKey]);
-                                        const isBarcodeSelected = isBarcodePicked || (selectedBarcode && (selectedBarcode?.barCode || selectedBarcode?.qrCode || selectedBarcode?.lotNo) === (lot?.barCode || lot?.qrCode || lot?.lotNo) && (selectedBarcode?.batchNo || '') === (lot?.batchNo || ''));
+                                        const pickedEntry = selectedItem ? draftPickedBarcodes[lotKey] : null;
+                                        const isPendingOpen = Boolean(activeOpenBag && activeOpenBag.lotKey === lotKey);
+                                        const isBarcodeSelected = Boolean(pickedEntry) || isPendingOpen || selectedBarcode === lotKey;
 
-                                        const barcodeStatusColor = getStatusColor(lot?.status, isBarcodeSelected);
+                                        const barcodeStatusColor = getStatusColor(lot?.status, Boolean(pickedEntry));
 
                                         return (
                                             <div className="col-12" key={lotKey}>
                                                 <div
                                                     style={{ ...getTileStyle(isBarcodeSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
                                                     className="border-round-lg p-2 cursor-pointer h-full flex flex-column justify-content-between"
-                                                    onClick={() => selectedItem && pickBarcode(selectedItem.key, lot, lotIndex, true)}
+                                                    onClick={() => selectedItem && setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lotKey }))}
                                                     onKeyDown={(e) => {
                                                         if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
                                                             e.preventDefault();
-                                                            pickBarcode(selectedItem.key, lot, lotIndex, true);
+                                                            setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lotKey }));
                                                         }
                                                     }}
                                                     role="button"
                                                     tabIndex={0}
                                                 >
                                                     <div>
-                                                        <div className="flex align-items-center justify-content-between mb-1">
-                                                            <div className="flex align-items-center gap-2">
-                                                                <i className="pi pi-circle-fill" aria-label={lot?.status || (isBarcodeSelected ? 'Selected' : 'Pending')} style={{ color: barcodeStatusColor, fontSize: '0.75rem' }}></i>
-                                                                <span className="text-xs font-medium text-color-secondary uppercase">Barcode</span>
-                                                            </div>
-                                                            {isBarcodeSelected && (
-                                                                <span className="flex align-items-center gap-1 text-xs font-medium" style={{ color: '#3b82f6' }}>
-                                                                    <i className="pi pi-check-circle" />
-                                                                    SELECTED
-                                                                </span>
-                                                            )}
+                                                        <div className="flex align-items-center gap-2 mb-1">
+                                                            <i className="pi pi-circle-fill" aria-label={lot?.status || (pickedEntry ? 'Picked' : 'Pending')} style={{ color: barcodeStatusColor, fontSize: '0.75rem' }}></i>
+                                                            <span className="text-xs font-medium text-color-secondary uppercase">Barcode</span>
                                                         </div>
                                                         <div className="text-lg font-bold mb-1">{barcodeValue}</div>
-                                                        <div className="text-xs text-color-secondary uppercase">Batch No</div>
-                                                        <div className="font-semibold mb-1">{lot?.batchNo || '-'}</div>
                                                     </div>
-                                                    <div className="flex align-items-center justify-content-between pt-1" style={{ borderTop: '1px solid var(--surface-200)' }}>
+                                                    <div className="flex align-items-center justify-content-between gap-2 pt-2" style={{ borderTop: '1px solid var(--surface-200)' }}>
                                                         <div>
                                                             <div className="text-xs text-color-secondary uppercase">Qty</div>
                                                             <div className="font-semibold">{lot?.barCodeQty ?? lot?.qty ?? '-'}</div>
                                                         </div>
+                                                        <div className="flex align-items-center gap-2">
+                                                            <Button
+                                                                size="small"
+                                                                outlined={pickedEntry?.bagType !== 'full'}
+                                                                severity={pickedEntry?.bagType === 'full' ? 'success' : 'secondary'}
+                                                                className="flex align-items-center justify-content-center gap-2 px-2 py-1"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    selectedItem && pickFullBag(selectedItem.key, lot, lotIndex);
+                                                                }}
+                                                            >
+                                                                <svg width="36" height="36" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                                                                    <path d="M12 4l2 3h4l2-3-2.2 1.2L16 3.5l-1.8 1.7L12 4z" fill="#b07342" stroke="#6b3e1b" strokeWidth="1.5" strokeLinejoin="round" />
+                                                                    <path d="M12 7h8l4.5 8.5C25.6 18 25 26 19.5 27.5h-7C7 26 6.4 18 7.5 15.5L12 7z" fill="#c68b59" stroke="#6b3e1b" strokeWidth="1.6" strokeLinejoin="round" />
+                                                                    <path d="M11 8.5h10" stroke="#5c3415" strokeWidth="2.2" strokeLinecap="round" />
+                                                                    <path d="M10.5 16.5c1.5 2 3.5 3 5.5 3s4-1 5.5-3" stroke="#8d5524" strokeWidth="1.3" strokeLinecap="round" />
+                                                                </svg>
+                                                                <span className="text-xs font-semibold">Full Bag</span>
+                                                            </Button>
+                                                            <Button
+                                                                size="small"
+                                                                outlined={pickedEntry?.bagType !== 'open' && !isPendingOpen}
+                                                                severity={pickedEntry?.bagType === 'open' || isPendingOpen ? 'info' : 'secondary'}
+                                                                className="flex align-items-center justify-content-center gap-2 px-2 py-1"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    selectedItem && selectOpenBagForWeighing(selectedItem.key, lot, lotIndex);
+                                                                }}
+                                                            >
+                                                                <svg width="36" height="36" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                                                                    <ellipse cx="16" cy="8" rx="8.5" ry="3" fill="#e6c29f" stroke="#6b3e1b" strokeWidth="1.6" />
+                                                                    <path d="M7.5 8l-1.5 3.5 2.5 1.5L7 17c-1 4 1.5 9.5 6 10.5h6c4.5-1 7-6.5 6-10.5l-1.5-4 2.5-1.5L24.5 8c-2 2-5 3-8.5 3s-6.5-1-8.5-3z" fill="#c68b59" stroke="#6b3e1b" strokeWidth="1.6" strokeLinejoin="round" />
+                                                                    <path d="M10.5 18.5c1.8 1.5 3.6 2.2 5.5 2.2s3.7-.7 5.5-2.2" stroke="#8d5524" strokeWidth="1.3" strokeLinecap="round" />
+                                                                </svg>
+                                                                <span className="text-xs font-semibold">Open Bag</span>
+                                                            </Button>
+                                                        </div>
                                                         <div className="text-right">
-                                                            <div className="text-xs text-color-secondary uppercase">Bin / Loc</div>
-                                                            <div className="font-semibold">{lot?.binCode || lot?.storageLoc || '-'}</div>
+                                                            <div className="text-xs text-color-secondary uppercase">Taken Qty</div>
+                                                            <div className="font-semibold">{pickedEntry ? `${formatQuantity(pickedEntry.bagType === 'full' ? Number(lot?.barCodeQty ?? lot?.qty) || 0 : pickedEntry.weighedQty)}${selectedItem?.stockUom ? ` ${selectedItem.stockUom}` : ''}` : '-'}</div>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -732,47 +910,74 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                 </TabView>
             </Sidebar>
             <Sidebar
-                visible={portDrawerVisible}
+                visible={weighingDrawerVisible}
                 position="right"
-                onHide={() => setPortDrawerVisible(false)}
-                header="Choose Port"
-                icons={<Button icon="pi pi-refresh" rounded outlined aria-label="Refresh ports" className="mr-2" style={{ width: '2rem', height: '2rem' }} onClick={() => onRefreshPorts?.()} />}
-                pt={{ closeButton: { style: { border: '1px solid var(--surface-400)', borderRadius: '50%' } } }}
+                onHide={() => {
+                    setWeighingDrawerVisible(false);
+                    setPendingOpenBag(null);
+                    setMockStable(null);
+                }}
+                header="Weighing"
+                pt={{ closeButton: { style: { backgroundColor: 'var(--red-500)', color: '#ffffff', border: '1px solid var(--red-500)', borderRadius: '50%' } } }}
                 style={{ width: '50vw', maxWidth: '100vw' }}
             >
-                <div className="flex flex-column gap-2 p-2">
-                    {ports.length === 0 ? (
-                        <p className="m-0 p-2 text-color-secondary">No ports available.</p>
-                    ) : (
-                        <div className="grid">
-                            {ports.map((port) => {
-                                const isPortSelected = selectedPort === port;
-                                return (
-                                    <div className="col-12" key={port}>
-                                        <div
-                                            style={{ ...getTileStyle(isPortSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
-                                            className="border-round-lg p-3 cursor-pointer flex align-items-center justify-content-between font-bold"
-                                            onClick={() => {
-                                                onSelectPort?.(port);
-                                                setPortDrawerVisible(false);
-                                            }}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' || e.key === ' ') {
-                                                    e.preventDefault();
-                                                    onSelectPort?.(port);
-                                                    setPortDrawerVisible(false);
-                                                }
-                                            }}
-                                            role="button"
-                                            tabIndex={0}
-                                        >
-                                            <span>{port}</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                <div className="flex flex-column gap-3 pt-2">
+                    {activeOpenBag && (
+                        <div className="flex align-items-center justify-content-between border-round p-2" style={{ backgroundColor: '#eff6ff', border: '2px solid #3b82f6' }}>
+                            <div>
+                                <div className="text-xs text-color-secondary uppercase">Weighing Open Bag Barcode</div>
+                                <div className="font-bold">{activeOpenBag.lot?.barCode || activeOpenBag.lot?.qrCode || activeOpenBag.lot?.lotNo || '-'}</div>
+                            </div>
+                            <div className="text-right">
+                                <div className="text-xs text-color-secondary uppercase">Remaining Qty</div>
+                                <div className="font-bold">
+                                    {formatQuantity(remainingWeight)}
+                                    {selectedItem?.stockUom ? ` ${selectedItem.stockUom}` : ''}
+                                </div>
+                            </div>
                         </div>
                     )}
+                    <div className="flex gap-3">
+                        <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
+                            <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
+                                Live
+                            </h6>
+                            <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
+                                {live}
+                            </div>
+                        </div>
+                        <div className="flex-1 text-center" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px' }}>
+                            <h6 className="m-0 p-0" style={{ fontSize: '0.8rem', borderBottom: '2px solid var(--surface-500)' }}>
+                                Stable
+                            </h6>
+                            <div className="p-text-bold" style={{ fontSize: '1.4rem', color: 'var(--primary-color)' }}>
+                                {effectiveStable}
+                            </div>
+                        </div>
+                    </div>
+                    <div className="flex align-items-center justify-content-between" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
+                        <span>{activeOpenBag ? 'Remaining Qty' : 'Required Qty'}</span>
+                        <span className="font-bold">
+                            {formatQuantity(weighingTargetQty)}
+                            {selectedItem?.stockUom ? ` ${selectedItem.stockUom}` : ''}
+                        </span>
+                    </div>
+                    <div className="flex flex-column gap-2" style={{ border: '2px solid var(--surface-500)', borderRadius: '5px', padding: '0.5rem' }}>
+                        <div className="flex align-items-center justify-content-between">
+                            <span>Scale Status</span>
+                            <span className="font-bold" style={{ color: portStatus === 'connected' ? 'var(--green-500)' : 'var(--red-500)' }}>
+                                {(portStatus || 'disconnected').toUpperCase()}
+                            </span>
+                        </div>
+                        <div className="flex align-items-center gap-2">
+                            <Dropdown value={portDropdownValue || selectedPort || null} options={ports.map((port) => ({ label: port, value: port }))} onChange={(e) => setPortDropdownValue(e.value)} placeholder="Select Port" className="flex-1" />
+                            <Button icon="pi pi-refresh" rounded outlined aria-label="Refresh ports" onClick={() => onRefreshPorts?.()} />
+                            <Button label="Connect" size="small" disabled={!(portDropdownValue || selectedPort)} onClick={() => onSelectPort?.(portDropdownValue || selectedPort)} />
+                        </div>
+                    </div>
+                    <Button label="Accept" onClick={handleAcceptWeighing} disabled={!selectedItem || Number.isNaN(Number(effectiveStable)) || Number.isNaN(weighingTargetQty) || Math.abs(Number(effectiveStable) - weighingTargetQty) > 0.01}></Button>
+                    {/* Demo/testing helper — remove later */}
+                    <Button label="Mock Accept" severity="secondary" outlined onClick={() => setMockStable(Number.isFinite(weighingTargetQty) ? weighingTargetQty.toFixed(3) : '0.000')} disabled={!selectedItem || Number.isNaN(weighingTargetQty)} />
                 </div>
             </Sidebar>
         </React.Fragment>

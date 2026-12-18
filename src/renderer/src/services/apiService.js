@@ -60,11 +60,21 @@ const getHmiDocStatuses = async (jobCards) => {
     return await apiClient.orbitApiClient.post('/hmi/api/v1/doc-master/statuses', jobCards);
 };
 
+const saveHmiDocDetail = async (payload) => {
+    return await apiClient.orbitApiClient.post('/hmi/api/v1/doc-detail', payload);
+};
+
+const submitJobCard = async (payload) => {
+    return await apiClient.orbitApiClient.post('/hmi/api/v1/doc-master/submit', payload);
+};
+
 export default {
     getHmiData,
     searchHorizonLots,
     saveHmiDocMaster,
     getHmiDocStatuses,
+    saveHmiDocDetail,
+    submitJobCard,
     getHmiUsers,
     loginWithPin,
     logout,
