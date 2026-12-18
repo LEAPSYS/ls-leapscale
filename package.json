@@ -1,6 +1,6 @@
 {
     "name": "ls-leapscale",
-    "version": "1.0.19",
+    "version": "1.0.20-uat.0",
     "description": "An Electron application with React",
     "main": "./out/main/index.js",
     "license": "Proprietary License / EULA",
