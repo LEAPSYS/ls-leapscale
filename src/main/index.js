@@ -38,6 +38,8 @@ function createWindow() {
     const isFullscreen = false;
 
     mainWindow = new BrowserWindow({
+        width: 1280,
+        height: 720,
         show: false,
         fullscreen: isFullscreen,
         frame: !isFullscreen,
@@ -59,7 +61,9 @@ function createWindow() {
 
     mainWindow.on('ready-to-show', () => {
         mainWindow.show();
-        mainWindow.setFullScreen(true);
+        if (isFullscreen) {
+            mainWindow.setFullScreen(true);
+        }
     });
 
     startPeriodicVerification((status) => {

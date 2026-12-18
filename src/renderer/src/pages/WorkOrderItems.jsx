@@ -51,6 +51,10 @@ const getStatusColor = (status, isWeighed) => {
     return ['red', 'failed', 'rejected', 'error'].includes(normalizedStatus) ? 'var(--red-500)' : 'var(--green-500)';
 };
 
+const getLotKey = (lot, fallbackIndex = 0) => `${lot?.lotNo || ''}-${lot?.batchNo || ''}-${lot?.barCode || lot?.qrCode || fallbackIndex}`;
+
+const getBatchCode = (batch) => String(batch?.batch_no ?? batch?.name ?? '').trim();
+
 export default function WorkOrderItems({ jobCard, operation, hwId, live, stable, portStatus, ports = [], selectedPort = '', onSelectPort, onRefreshPorts, onSelect, onBack }) {
     const [items, setItems] = React.useState([]);
     const [loading, setLoading] = React.useState(false);
@@ -63,6 +67,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
     const [barcodesByItem, setBarcodesByItem] = React.useState({});
     const [barcodeLoading, setBarcodeLoading] = React.useState({});
     const [selectedBarcodes, setSelectedBarcodes] = React.useState({});
+    const [pickedBarcodesByItem, setPickedBarcodesByItem] = React.useState({});
     const [activeTabIndex, setActiveTabIndex] = React.useState(0);
     const [portDrawerVisible, setPortDrawerVisible] = React.useState(false);
     const toast = React.useRef(null);
@@ -217,6 +222,54 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         [weighedItems]
     );
 
+    const pickBarcode = React.useCallback((itemKey, lot, lotIndex, toggle = false) => {
+        if (!itemKey || !lot) return;
+        const lotKey = getLotKey(lot, lotIndex);
+        setPickedBarcodesByItem((prev) => {
+            const current = prev[itemKey] || {};
+            if (toggle && current[lotKey]) {
+                const updated = { ...current };
+                delete updated[lotKey];
+                return { ...prev, [itemKey]: updated };
+            }
+            return {
+                ...prev,
+                [itemKey]: {
+                    ...current,
+                    [lotKey]: current[lotKey] || { lot, bagType: null }
+                }
+            };
+        });
+        setSelectedBarcodes((prev) => ({ ...prev, [itemKey]: lot }));
+    }, []);
+
+    const unpickBarcode = React.useCallback((itemKey, lotKey) => {
+        if (!itemKey || !lotKey) return;
+        setPickedBarcodesByItem((prev) => {
+            const current = prev[itemKey];
+            if (!current || !current[lotKey]) return prev;
+            const updated = { ...current };
+            delete updated[lotKey];
+            return { ...prev, [itemKey]: updated };
+        });
+    }, []);
+
+    const setPickedBarcodeBagType = React.useCallback((itemKey, lotKey, bagType) => {
+        if (!itemKey || !lotKey) return;
+        setPickedBarcodesByItem((prev) => {
+            const current = prev[itemKey] || {};
+            const entry = current[lotKey];
+            if (!entry) return prev;
+            return {
+                ...prev,
+                [itemKey]: {
+                    ...current,
+                    [lotKey]: { ...entry, bagType }
+                }
+            };
+        });
+    }, []);
+
     const handleItemSelect = React.useCallback(
         (itemData) => {
             setSelectedItem((prev) => (prev?.key === itemData.key ? prev : itemData));
@@ -250,6 +303,17 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                     });
                 }
 
+                if (query && selectedItem) {
+                    const normalizedQuery = query.toLowerCase();
+                    const itemBarcodes = barcodesByItem[selectedItem.key] || [];
+                    const matchedLotIndex = itemBarcodes.findIndex((lot) => [lot?.barCode, lot?.qrCode, lot?.lotNo].some((val) => String(val || '').toLowerCase() === normalizedQuery));
+                    if (matchedLotIndex !== -1) {
+                        pickBarcode(selectedItem.key, itemBarcodes[matchedLotIndex], matchedLotIndex, false);
+                        setActiveTabIndex(0);
+                        return;
+                    }
+                }
+
                 if (query && items.length > 0) {
                     const normalizedQuery = query.toLowerCase();
                     const foundIndex = items.findIndex((item) => {
@@ -277,7 +341,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
             window.removeEventListener('keydown', handleKeyDown);
             if (timeoutId) clearTimeout(timeoutId);
         };
-    }, [items, buildItemData, handleItemSelect]);
+    }, [items, selectedItem, barcodesByItem, buildItemData, handleItemSelect, pickBarcode]);
 
     const getTileStyle = (isSelected) => {
         if (isSelected) {
@@ -477,40 +541,75 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                         {isSelectedItemBatchLoading ? (
                             <p className="p-2 m-0">Loading batches...</p>
                         ) : selectedItemBatches && selectedItemBatches.length > 0 ? (
-                            <div className="grid p-2">
+                            <div className="flex flex-column p-2">
                                 {selectedItemBatches.map((batch, batchIndex) => {
                                     const batchKey = batch?.batch_no ?? batch?.name ?? batchIndex;
+                                    const batchCode = getBatchCode(batch);
                                     const isBatchSelected = selectedBatch && (selectedBatch?.batch_no ?? selectedBatch?.name) === (batch?.batch_no ?? batch?.name);
+                                    const pickedMap = (selectedItem && pickedBarcodesByItem[selectedItem.key]) || {};
+                                    const batchPickedEntries = Object.entries(pickedMap).filter(([, entry]) => {
+                                        const lotNo = String(entry?.lot?.lotNo || '').trim();
+                                        const lotBatchNo = String(entry?.lot?.batchNo || '').trim();
+                                        return batchCode && (lotNo === batchCode || lotBatchNo === batchCode);
+                                    });
 
                                     return (
-                                        <div className="col-12 md:col-6 lg:col-4" key={batchKey}>
-                                            <div
-                                                style={{ ...getTileStyle(isBatchSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
-                                                className="border-round-lg p-2 cursor-pointer"
-                                                onClick={() => selectedItem && setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }))}
-                                                onKeyDown={(e) => {
-                                                    if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
-                                                        e.preventDefault();
-                                                        setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }));
-                                                    }
-                                                }}
-                                                role="button"
-                                                tabIndex={0}
-                                            >
-                                                <div className="flex align-items-center justify-content-between mb-1">
-                                                    <span className="text-xs font-medium text-color-secondary uppercase">Batch</span>
-                                                    {isBatchSelected && (
-                                                        <span className="flex align-items-center gap-1 text-xs font-medium" style={{ color: '#3b82f6' }}>
-                                                            <i className="pi pi-check-circle" />
-                                                            SELECTED
-                                                        </span>
+                                        <React.Fragment key={batchKey}>
+                                            <div className="grid align-items-start">
+                                                <div className="col-12 md:col-5">
+                                                    <div
+                                                        style={{ ...getTileStyle(isBatchSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
+                                                        className="border-round-lg p-3 cursor-pointer"
+                                                        onClick={() => selectedItem && setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }))}
+                                                        onKeyDown={(e) => {
+                                                            if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
+                                                                e.preventDefault();
+                                                                setSelectedBatches((prev) => ({ ...prev, [selectedItem.key]: batch }));
+                                                            }
+                                                        }}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                    >
+                                                        <div className="text-xs font-medium text-color-secondary uppercase">Batch</div>
+                                                        <div className="text-lg font-bold mb-2">{batch?.batch_no || '-'}</div>
+                                                        <div className="text-xs text-color-secondary uppercase">Item Code</div>
+                                                        <div className="font-semibold">{batch?.item_code || selectedItem?.itemCode || '-'}</div>
+                                                    </div>
+                                                </div>
+                                                <div className="col-12 md:col-7">
+                                                    {batchPickedEntries.length === 0 ? (
+                                                        <div className="border-round-lg p-3 text-sm text-color-secondary" style={{ border: '2px dashed var(--surface-300)' }}>
+                                                            No barcode picked. Pick from BarCodes tab or scan QR code.
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex flex-column gap-2">
+                                                            {batchPickedEntries.map(([lotKey, entry]) => {
+                                                                const { lot, bagType } = entry;
+                                                                const barcodeValue = lot?.barCode || lot?.qrCode || lot?.lotNo || '-';
+                                                                const qtyValue = lot?.barCodeQty ?? lot?.qty ?? '-';
+
+                                                                return (
+                                                                    <div key={lotKey} style={{ ...getTileStyle(Boolean(bagType)), borderWidth: '2px', borderStyle: 'solid', transition: 'all 0.15s ease' }} className="border-round-lg p-2 flex align-items-center justify-content-between gap-2">
+                                                                        <div>
+                                                                            <div className="text-xs font-medium text-color-secondary uppercase">Barcode</div>
+                                                                            <div className="font-bold mb-1">{barcodeValue}</div>
+                                                                            <div className="text-xs font-medium text-color-secondary uppercase">Qty</div>
+                                                                            <div className="font-semibold">{qtyValue}</div>
+                                                                        </div>
+                                                                        <div className="flex align-items-center gap-2">
+                                                                            <Button label="Open Bag" size="small" outlined={bagType !== 'open'} severity={bagType === 'open' ? 'primary' : 'secondary'} onClick={() => selectedItem && setPickedBarcodeBagType(selectedItem.key, lotKey, 'open')} />
+                                                                            <Button label="Full Bag" size="small" outlined={bagType !== 'full'} severity={bagType === 'full' ? 'primary' : 'secondary'} onClick={() => selectedItem && setPickedBarcodeBagType(selectedItem.key, lotKey, 'full')} />
+                                                                            <Button icon="pi pi-times" rounded text severity="secondary" aria-label="Remove picked barcode" onClick={() => selectedItem && unpickBarcode(selectedItem.key, lotKey)} />
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
                                                     )}
                                                 </div>
-                                                <div className="text-lg font-bold mb-1">{batch?.batch_no || '-'}</div>
-                                                <div className="text-xs text-color-secondary uppercase">Item Code</div>
-                                                <div className="font-semibold">{batch?.item_code || selectedItem?.itemCode || '-'}</div>
                                             </div>
-                                        </div>
+                                            {batchIndex < selectedItemBatches.length - 1 && <div className="my-3" style={{ borderTop: '2px solid var(--surface-300)' }} />}
+                                        </React.Fragment>
                                     );
                                 })}
                             </div>
@@ -572,8 +671,9 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                 <div className="grid">
                                     {selectedItemBarcodes.map((lot, lotIndex) => {
                                         const barcodeValue = lot?.barCode || lot?.qrCode || lot?.lotNo || '-';
-                                        const lotKey = `${lot?.lotNo || ''}-${lot?.batchNo || ''}-${lot?.barCode || lotIndex}`;
-                                        const isBarcodeSelected = selectedBarcode && (selectedBarcode?.barCode || selectedBarcode?.qrCode || selectedBarcode?.lotNo) === (lot?.barCode || lot?.qrCode || lot?.lotNo) && (selectedBarcode?.batchNo || '') === (lot?.batchNo || '');
+                                        const lotKey = getLotKey(lot, lotIndex);
+                                        const isBarcodePicked = Boolean(selectedItem && pickedBarcodesByItem[selectedItem.key]?.[lotKey]);
+                                        const isBarcodeSelected = isBarcodePicked || (selectedBarcode && (selectedBarcode?.barCode || selectedBarcode?.qrCode || selectedBarcode?.lotNo) === (lot?.barCode || lot?.qrCode || lot?.lotNo) && (selectedBarcode?.batchNo || '') === (lot?.batchNo || ''));
 
                                         const barcodeStatusColor = getStatusColor(lot?.status, isBarcodeSelected);
 
@@ -582,11 +682,11 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                                 <div
                                                     style={{ ...getTileStyle(isBarcodeSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
                                                     className="border-round-lg p-2 cursor-pointer h-full flex flex-column justify-content-between"
-                                                    onClick={() => selectedItem && setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lot }))}
+                                                    onClick={() => selectedItem && pickBarcode(selectedItem.key, lot, lotIndex, true)}
                                                     onKeyDown={(e) => {
                                                         if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
                                                             e.preventDefault();
-                                                            setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lot }));
+                                                            pickBarcode(selectedItem.key, lot, lotIndex, true);
                                                         }
                                                     }}
                                                     role="button"

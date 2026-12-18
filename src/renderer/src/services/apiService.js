@@ -52,9 +52,19 @@ const searchHorizonLots = async (searchCriteria) => {
     return await apiClient.orbitApiClient.post('/horizon/api/v1/lot/search', searchCriteria);
 };
 
+const saveHmiDocMaster = async (payload) => {
+    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/doc-master', payload);
+};
+
+const getHmiDocStatuses = async (jobCards) => {
+    return await apiClient.orbitApiClient.post('/hmi/api/hmi/v1/doc-master/statuses', jobCards);
+};
+
 export default {
     getHmiData,
     searchHorizonLots,
+    saveHmiDocMaster,
+    getHmiDocStatuses,
     getHmiUsers,
     loginWithPin,
     logout,
