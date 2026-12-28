@@ -54,6 +54,19 @@ const getStatusColor = (status, isWeighed) => {
 
 const getLotKey = (lot, fallbackIndex = 0) => `${lot?.lotNo || ''}-${lot?.batchNo || ''}-${lot?.barCode || lot?.qrCode || fallbackIndex}`;
 
+const findMatchingLotEntry = (entriesMap, lot, lotKey) => {
+    if (!entriesMap) return null;
+    if (entriesMap[lotKey]) return entriesMap[lotKey];
+    const barcode = String(lot?.barCode || lot?.qrCode || lot?.lotNo || '').trim();
+    if (!barcode) return null;
+    return (
+        Object.values(entriesMap).find((entry) => {
+            const entryBarcode = String(entry?.lot?.barCode || entry?.lot?.qrCode || entry?.lot?.lotNo || '').trim();
+            return entryBarcode && entryBarcode === barcode;
+        }) || null
+    );
+};
+
 const getBatchCode = (batch) => String(batch?.batch_no ?? batch?.name ?? '').trim();
 
 export default function WorkOrderItems({ jobCard, operation, hwId, live, stable, portStatus, ports = [], selectedPort = '', onSelectPort, onRefreshPorts, onSelect, onBack }) {
@@ -114,7 +127,42 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                     }
                 });
                 const data = response?.data?.data || response?.data || response;
-                setItems(Array.isArray(data) ? data : []);
+                const loadedItems = Array.isArray(data) ? data : [];
+                setItems(loadedItems);
+
+                const restoredWeighed = {};
+                const restoredPicked = {};
+
+                loadedItems.forEach((item, index) => {
+                    const itemKey = getItemKey(item, index);
+                    const measuredQty = item?.measured_qty ?? item?.hmiDocDetail?.measuredQty;
+                    if (measuredQty !== undefined && measuredQty !== null && measuredQty !== '') {
+                        restoredWeighed[itemKey] = formatQuantity(measuredQty);
+                    }
+
+                    const savedLots = Array.isArray(item?.hmiLotDetails) ? item.hmiLotDetails : [];
+                    if (savedLots.length > 0) {
+                        const itemLotsMap = {};
+                        savedLots.forEach((savedLot, lotIdx) => {
+                            const normalizedLot = {
+                                lotNo: savedLot?.lotNumber || savedLot?.batchNo || '',
+                                batchNo: savedLot?.batchNo || savedLot?.lotNumber || '',
+                                barCode: savedLot?.barCode || '',
+                                barCodeQty: savedLot?.acceptedQty
+                            };
+                            const lotKey = getLotKey(normalizedLot, lotIdx);
+                            itemLotsMap[lotKey] = {
+                                lot: normalizedLot,
+                                bagType: savedLot?.bagType || 'full',
+                                weighedQty: Number(savedLot?.acceptedQty) || 0
+                            };
+                        });
+                        restoredPicked[itemKey] = itemLotsMap;
+                    }
+                });
+
+                setWeighedItems(restoredWeighed);
+                setPickedBarcodesByItem(restoredPicked);
             } catch (fetchError) {
                 console.error('Error fetching work order items:', fetchError);
                 setItems([]);
@@ -822,11 +870,12 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                     {selectedItemBarcodes.map((lot, lotIndex) => {
                                         const barcodeValue = lot?.barCode || lot?.qrCode || lot?.lotNo || '-';
                                         const lotKey = getLotKey(lot, lotIndex);
-                                        const pickedEntry = selectedItem ? draftPickedBarcodes[lotKey] : null;
+                                        const pickedEntry = selectedItem ? findMatchingLotEntry(draftPickedBarcodes, lot, lotKey) : null;
+                                        const savedEntry = selectedItem ? findMatchingLotEntry(pickedBarcodesByItem[selectedItem.key], lot, lotKey) : null;
                                         const isPendingOpen = Boolean(activeOpenBag && activeOpenBag.lotKey === lotKey);
                                         const isBarcodeSelected = Boolean(pickedEntry) || isPendingOpen || selectedBarcode === lotKey;
 
-                                        const barcodeStatusColor = getStatusColor(lot?.status, Boolean(pickedEntry));
+                                        const barcodeStatusColor = getStatusColor(lot?.status, Boolean(savedEntry));
 
                                         return (
                                             <div className="col-12" key={lotKey}>
@@ -845,7 +894,7 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                                 >
                                                     <div>
                                                         <div className="flex align-items-center gap-2 mb-1">
-                                                            <i className="pi pi-circle-fill" aria-label={lot?.status || (pickedEntry ? 'Picked' : 'Pending')} style={{ color: barcodeStatusColor, fontSize: '0.75rem' }}></i>
+                                                            <i className="pi pi-circle-fill" aria-label={lot?.status || (savedEntry ? 'Saved' : pickedEntry ? 'Picked' : 'Pending')} style={{ color: barcodeStatusColor, fontSize: '0.75rem' }}></i>
                                                             <span className="text-xs font-medium text-color-secondary uppercase">Barcode</span>
                                                         </div>
                                                         <div className="text-lg font-bold mb-1">{barcodeValue}</div>
