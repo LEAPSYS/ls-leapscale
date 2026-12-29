@@ -241,7 +241,6 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
                     if (list.length < batchSize) break;
                 }
                 if (cancelled) return;
-                setAllJobCards(collected);
 
                 const names = collected.map((jc) => (typeof jc === 'string' ? jc : jc?.name || jc?.jobCardNo || jc?.jobCardNumber || jc?.id)).filter(Boolean);
                 if (names.length > 0) {
@@ -254,6 +253,9 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
                     } catch (statusError) {
                         console.error('Error fetching job card statuses for search:', statusError);
                     }
+                }
+                if (!cancelled) {
+                    setAllJobCards(collected);
                 }
             } catch (error) {
                 console.error('Error fetching all job cards for search:', error);
