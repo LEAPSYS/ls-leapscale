@@ -324,15 +324,8 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
         [onRefreshPorts]
     );
 
-    const unpickBarcode = React.useCallback((itemKey, lotKey) => {
-        if (!itemKey || !lotKey) return;
-        setPickedBarcodesByItem((prev) => {
-            const current = prev[itemKey];
-            if (!current || !current[lotKey]) return prev;
-            const updated = { ...current };
-            delete updated[lotKey];
-            return { ...prev, [itemKey]: updated };
-        });
+    const unpickBarcode = React.useCallback((_itemKey, lotKey) => {
+        if (!lotKey) return;
         setDraftPickedBarcodes((prev) => {
             if (!prev[lotKey]) return prev;
             const updated = { ...prev };
@@ -340,6 +333,44 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
             return updated;
         });
     }, []);
+
+    const toggleBarcodeSelection = React.useCallback(
+        (itemKey, lot, lotKey, isCurrentlySelected) => {
+            if (!itemKey || !lotKey) return;
+            if (isCurrentlySelected) {
+                setSelectedBarcodes((prev) => {
+                    if (prev[itemKey] !== lotKey) return prev;
+                    const updated = { ...prev };
+                    delete updated[itemKey];
+                    return updated;
+                });
+                const barcode = String(lot?.barCode || lot?.qrCode || lot?.lotNo || '').trim();
+                setDraftPickedBarcodes((prev) => {
+                    const updated = { ...prev };
+                    let changed = false;
+                    if (updated[lotKey]) {
+                        delete updated[lotKey];
+                        changed = true;
+                    } else if (barcode) {
+                        for (const [k, entry] of Object.entries(updated)) {
+                            const entryBarcode = String(entry?.lot?.barCode || entry?.lot?.qrCode || entry?.lot?.lotNo || '').trim();
+                            if (entryBarcode && entryBarcode === barcode) {
+                                delete updated[k];
+                                changed = true;
+                            }
+                        }
+                    }
+                    return changed ? updated : prev;
+                });
+                if (pendingOpenBag?.itemKey === itemKey && pendingOpenBag?.lotKey === lotKey) {
+                    setPendingOpenBag(null);
+                }
+                return;
+            }
+            setSelectedBarcodes((prev) => ({ ...prev, [itemKey]: lotKey }));
+        },
+        [pendingOpenBag]
+    );
 
     const handleItemSelect = React.useCallback(
         (itemData) => {
@@ -882,11 +913,11 @@ export default function WorkOrderItems({ jobCard, operation, hwId, live, stable,
                                                 <div
                                                     style={{ ...getTileStyle(isBarcodeSelected), borderWidth: '3px', transition: 'all 0.15s ease' }}
                                                     className="border-round-lg p-2 cursor-pointer h-full flex flex-column justify-content-between"
-                                                    onClick={() => selectedItem && setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lotKey }))}
+                                                    onClick={() => selectedItem && toggleBarcodeSelection(selectedItem.key, lot, lotKey, isBarcodeSelected)}
                                                     onKeyDown={(e) => {
                                                         if ((e.key === 'Enter' || e.key === ' ') && selectedItem) {
                                                             e.preventDefault();
-                                                            setSelectedBarcodes((prev) => ({ ...prev, [selectedItem.key]: lotKey }));
+                                                            toggleBarcodeSelection(selectedItem.key, lot, lotKey, isBarcodeSelected);
                                                         }
                                                     }}
                                                     role="button"
