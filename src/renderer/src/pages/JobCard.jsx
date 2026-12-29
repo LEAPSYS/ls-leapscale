@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Button } from 'primereact/button';
+import { InputText } from 'primereact/inputtext';
 import { ScrollPanel } from 'primereact/scrollpanel';
 import { Toolbar } from 'primereact/toolbar';
 import Brand from '../components/Brand';
@@ -16,14 +17,115 @@ JobCard.propTypes = {
 
 const PAGE_SIZE = 6;
 
+const SEMANTIC_SYNONYMS = {
+    done: ['completed'],
+    finished: ['completed'],
+    complete: ['completed'],
+    wip: ['in progress'],
+    active: ['in progress'],
+    started: ['in progress'],
+    running: ['in progress'],
+    pending: ['open'],
+    todo: ['open'],
+    new: ['open']
+};
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const fuzzySubsequenceScore = (text, term) => {
+    if (!text || !term || term.length < 2) return 0;
+    let tIdx = 0;
+    let consecutive = 0;
+    let maxConsecutive = 0;
+    for (let i = 0; i < text.length && tIdx < term.length; i += 1) {
+        if (text[i] === term[tIdx]) {
+            tIdx += 1;
+            consecutive += 1;
+            if (consecutive > maxConsecutive) maxConsecutive = consecutive;
+        } else {
+            consecutive = 0;
+        }
+    }
+    if (tIdx < term.length) return 0;
+    return (term.length / text.length) * 0.5 + (maxConsecutive / term.length) * 0.5;
+};
+
+const scoreJobCardMatch = (fields, rawQuery) => {
+    const query = rawQuery.trim().toLowerCase();
+    if (!query) return 1;
+
+    const normalizedFields = fields.filter(Boolean).map((val) => String(val).toLowerCase());
+    if (normalizedFields.length === 0) return 0;
+
+    // 1. Whole-word match (highest priority)
+    const wholeWordRegex = new RegExp(`\\b${escapeRegExp(query)}\\b`, 'i');
+    if (normalizedFields.some((f) => wholeWordRegex.test(f))) {
+        return 3.0;
+    }
+
+    // 2. Text substring match
+    if (normalizedFields.some((f) => f.includes(query))) {
+        return 2.0;
+    }
+
+    // 3. Semantic: multi-token + synonym + fuzzy similarity scoring
+    const tokens = query.split(/\s+/).filter(Boolean);
+    const combined = normalizedFields.join(' ');
+    let totalScore = 0;
+
+    for (const token of tokens) {
+        const variants = [token, ...(SEMANTIC_SYNONYMS[token] || [])];
+        let bestTokenScore = 0;
+
+        for (const variant of variants) {
+            const wordRegex = new RegExp(`\\b${escapeRegExp(variant)}\\b`, 'i');
+            if (normalizedFields.some((f) => wordRegex.test(f))) {
+                bestTokenScore = Math.max(bestTokenScore, 1.0);
+            } else if (combined.includes(variant)) {
+                bestTokenScore = Math.max(bestTokenScore, 0.8);
+            } else {
+                for (const field of normalizedFields) {
+                    const sim = fuzzySubsequenceScore(field, variant);
+                    if (sim >= 0.45) {
+                        bestTokenScore = Math.max(bestTokenScore, sim * 0.7);
+                    }
+                }
+            }
+        }
+
+        if (bestTokenScore === 0) return 0;
+        totalScore += bestTokenScore;
+    }
+
+    return totalScore / tokens.length;
+};
+
 const getJobCardStatusInfo = (statusCode) => {
-    if (statusCode === 1) {
+    const code = Number(statusCode);
+    if (code === 1) {
         return { label: 'In Progress', color: '#3b82f6' };
     }
-    if (statusCode === 3) {
+    if (code === 3) {
         return { label: 'Completed', color: 'var(--green-500)' };
     }
     return { label: 'Open', color: 'var(--surface-400)' };
+};
+
+const lookupJobCardStatus = (docStatuses, jcName, jobCard) => {
+    if (!docStatuses || typeof docStatuses !== 'object') return undefined;
+    if (docStatuses[jcName] !== undefined) return docStatuses[jcName];
+    const normalizedTarget = String(jcName || '').trim().toLowerCase();
+    if (normalizedTarget) {
+        const matched = Object.entries(docStatuses).find(([k]) => String(k).trim().toLowerCase() === normalizedTarget);
+        if (matched) return matched[1];
+    }
+    if (typeof jobCard === 'object' && jobCard !== null) {
+        const candidates = [jobCard.name, jobCard.jobCardNo, jobCard.jobCardNumber, jobCard.id].filter(Boolean);
+        for (const candidate of candidates) {
+            if (docStatuses[candidate] !== undefined) return docStatuses[candidate];
+        }
+    }
+    return undefined;
 };
 
 const getOperationValue = (selectedOperation) => {
@@ -39,10 +141,20 @@ const getWorkStationName = (ws) => {
 export default function JobCard({ operation, onSelect, onBack, workstation, hwId }) {
     const [selected, setSelected] = useState(null);
     const [jobCards, setJobCards] = useState([]);
+    const [allJobCards, setAllJobCards] = useState(null);
+    const [searchLoading, setSearchLoading] = useState(false);
     const [docStatuses, setDocStatuses] = useState({});
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [pageNum, setPageNum] = useState(0);
+    const [searchPageNum, setSearchPageNum] = useState(0);
+    const [searchQuery, setSearchQuery] = useState('');
+
+    const isSearching = searchQuery.trim().length > 0;
+
+    useEffect(() => {
+        setAllJobCards(null);
+    }, [operation, workstation, hwId]);
 
     useEffect(() => {
         const fetchJobCards = async () => {
@@ -74,10 +186,12 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
                 if (names.length > 0) {
                     try {
                         const statusRes = await apiService.getHmiDocStatuses(names);
-                        setDocStatuses(statusRes?.data && typeof statusRes.data === 'object' ? statusRes.data : {});
+                        const statusMap = statusRes?.data?.data && typeof statusRes.data.data === 'object' ? statusRes.data.data : statusRes?.data;
+                        if (statusMap && typeof statusMap === 'object') {
+                            setDocStatuses((prev) => ({ ...prev, ...statusMap }));
+                        }
                     } catch (statusError) {
                         console.error('Error fetching job card statuses:', statusError);
-                        setDocStatuses({});
                     }
                 } else {
                     setDocStatuses({});
@@ -93,14 +207,85 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
         fetchJobCards();
     }, [operation, workstation, pageNum, hwId]);
 
+    useEffect(() => {
+        if (!isSearching || allJobCards !== null) return;
+
+        let cancelled = false;
+        const fetchAllForSearch = async () => {
+            try {
+                setSearchLoading(true);
+                const batchSize = 50;
+                const collected = [];
+                for (let p = 0; ; p += 1) {
+                    const response = await apiService.getHmiData({
+                        spRequest: {
+                            paramFor: 'GET_JC_LIST',
+                            param1: getOperationValue(operation),
+                            param2: 'Open',
+                            param3: getWorkStationName(workstation),
+                            param4: String(batchSize),
+                            param5: String(p),
+                            param6: '',
+                            param7: '',
+                            param8: '',
+                            param9: '',
+                            param10: ''
+                        },
+                        hmiDeviceRequest: {
+                            hwId: hwId
+                        }
+                    });
+                    const data = response?.data?.data || response?.data || response;
+                    const list = Array.isArray(data) ? data : [];
+                    collected.push(...list);
+                    if (list.length < batchSize) break;
+                }
+                if (cancelled) return;
+                setAllJobCards(collected);
+
+                const names = collected.map((jc) => (typeof jc === 'string' ? jc : jc?.name || jc?.jobCardNo || jc?.jobCardNumber || jc?.id)).filter(Boolean);
+                if (names.length > 0) {
+                    try {
+                        const statusRes = await apiService.getHmiDocStatuses(names);
+                        const statusMap = statusRes?.data?.data && typeof statusRes.data.data === 'object' ? statusRes.data.data : statusRes?.data;
+                        if (!cancelled && statusMap && typeof statusMap === 'object') {
+                            setDocStatuses((prev) => ({ ...prev, ...statusMap }));
+                        }
+                    } catch (statusError) {
+                        console.error('Error fetching job card statuses for search:', statusError);
+                    }
+                }
+            } catch (error) {
+                console.error('Error fetching all job cards for search:', error);
+                if (!cancelled) setAllJobCards([]);
+            } finally {
+                if (!cancelled) setSearchLoading(false);
+            }
+        };
+
+        fetchAllForSearch();
+        return () => {
+            cancelled = true;
+        };
+    }, [isSearching, allJobCards, operation, workstation, hwId]);
+
     const handlePrevious = () => {
         setSelected(null);
-        setPageNum((prev) => Math.max(prev - 1, 0));
+        if (isSearching) {
+            setSearchPageNum((prev) => Math.max(prev - 1, 0));
+        } else {
+            setPageNum((prev) => Math.max(prev - 1, 0));
+        }
     };
     const handleNext = () => {
-        if (jobCards.length < PAGE_SIZE) return;
         setSelected(null);
-        setPageNum((prev) => prev + 1);
+        if (isSearching) {
+            const maxPage = Math.max(0, Math.ceil(filteredJobCards.length / PAGE_SIZE) - 1);
+            setSearchPageNum((prev) => Math.min(prev + 1, maxPage));
+        } else {
+            if (jobCards.length < PAGE_SIZE) return;
+            setPageNum((prev) => prev + 1);
+        }
     };
 
     const getJobCardName = (jobCard) => {
@@ -159,6 +344,40 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
         }
     };
 
+    const filteredJobCards = React.useMemo(() => {
+        if (!isSearching) return jobCards;
+
+        const sourceList = Array.isArray(allJobCards) ? allJobCards : jobCards;
+        const scored = sourceList
+            .map((jobCard) => {
+                const details = getJobCardDetails(jobCard);
+                const jcName = getJobCardName(jobCard);
+                const statusInfo = getJobCardStatusInfo(lookupJobCardStatus(docStatuses, jcName, jobCard));
+                const score = scoreJobCardMatch(
+                    [details?.workOrder, jcName, details?.item, statusInfo.label],
+                    searchQuery
+                );
+                return { jobCard, score };
+            })
+            .filter((entry) => entry.score > 0);
+
+        scored.sort((a, b) => b.score - a.score);
+
+        return scored.map((entry) => entry.jobCard);
+    }, [isSearching, allJobCards, jobCards, docStatuses, searchQuery]);
+
+    const displayedJobCards = React.useMemo(() => {
+        if (!isSearching) return filteredJobCards;
+        const start = searchPageNum * PAGE_SIZE;
+        return filteredJobCards.slice(start, start + PAGE_SIZE);
+    }, [isSearching, filteredJobCards, searchPageNum]);
+
+    const activePageNum = isSearching ? searchPageNum : pageNum;
+    const isNextDisabled = isSearching
+        ? (searchPageNum + 1) * PAGE_SIZE >= filteredJobCards.length || searchLoading
+        : jobCards.length < PAGE_SIZE || loading;
+    const isListLoading = isSearching ? searchLoading && allJobCards === null : loading;
+
     const endContent = (
         <React.Fragment>
             <Button label="Back" onClick={onBack} className="p-button-primary p-2 mr-1" />
@@ -174,23 +393,51 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
             <main className="flex-1 overflow-hidden" style={{ minHeight: 0 }}>
                 <ScrollPanel style={{ width: '100%', height: '100%' }}>
                     <div className="surface-card py-2 px-3 ">
-                        <div className="flex align-items-center justify-content-between">
-                            <h3 className="my-1">Choose Job Card</h3>
+                        <div className="flex align-items-center justify-content-between gap-2 flex-wrap">
+                            <div className="flex align-items-center gap-2 flex-wrap">
+                                <h3 className="my-1 mr-2">Choose Job Card</h3>
+                                <span className="flex align-items-center gap-1">
+                                    <InputText
+                                        value={searchQuery}
+                                        onChange={(e) => {
+                                            setSearchQuery(e.target.value);
+                                            setSearchPageNum(0);
+                                        }}
+                                        placeholder="Search"
+                                        className="p-inputtext-sm"
+                                        style={{ width: '240px' }}
+                                    />
+                                    {searchQuery && (
+                                        <Button
+                                            icon="pi pi-times"
+                                            text
+                                            rounded
+                                            severity="secondary"
+                                            size="small"
+                                            aria-label="Clear search"
+                                            onClick={() => {
+                                                setSearchQuery('');
+                                                setSearchPageNum(0);
+                                            }}
+                                        />
+                                    )}
+                                </span>
+                            </div>
                             <div>
-                                <Button icon="pi pi-chevron-left" onClick={handlePrevious} disabled={pageNum === 0 || loading} className="p-button-outlined p-2 mr-2" />
-                                <Button icon="pi pi-chevron-right" iconPos="right" onClick={handleNext} disabled={jobCards.length < PAGE_SIZE || loading} className="p-button-outlined p-2" />
+                                <Button icon="pi pi-chevron-left" onClick={handlePrevious} disabled={activePageNum === 0 || isListLoading} className="p-button-outlined p-2 mr-2" />
+                                <Button icon="pi pi-chevron-right" iconPos="right" onClick={handleNext} disabled={isNextDisabled} className="p-button-outlined p-2" />
                             </div>
                         </div>
-                        {loading ? (
+                        {isListLoading ? (
                             <p className="p-4">Loading job cards...</p>
-                        ) : jobCards.length === 0 ? (
-                            <p className="p-4">No open job cards available.</p>
+                        ) : displayedJobCards.length === 0 ? (
+                            <p className="p-4">{jobCards.length === 0 && !isSearching ? 'No open job cards available.' : 'No matching work orders found.'}</p>
                         ) : (
                             <div className="grid p-2">
-                                {jobCards.map((jobCard, index) => {
+                                {displayedJobCards.map((jobCard, index) => {
                                     const details = getJobCardDetails(jobCard);
                                     const jcName = getJobCardName(jobCard);
-                                    const statusInfo = getJobCardStatusInfo(docStatuses[jcName]);
+                                    const statusInfo = getJobCardStatusInfo(lookupJobCardStatus(docStatuses, jcName, jobCard));
                                     return (
                                         <div className="col-12 md:col-6 lg:col-4" key={getJobCardKey(jobCard, index)}>
                                             <div style={{ ...getStyle(jobCard), borderWidth: '3px', transition: 'all 0.15s ease' }} className="border-round-lg p-2 cursor-pointer" onClick={() => setSelected(jobCard)} role="button" tabIndex={0}>
