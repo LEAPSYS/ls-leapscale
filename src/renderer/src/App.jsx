@@ -226,8 +226,8 @@ export default function App() {
 
     const handleSelectWorkOrderItems = (selectedJobCard) => {
         if (selectedJobCard) {
-            setJobCard(selectedJobCard);
-            setRoute('dashboard');
+            setJobCard(null);
+            setRoute('jobcard');
         }
     };
 

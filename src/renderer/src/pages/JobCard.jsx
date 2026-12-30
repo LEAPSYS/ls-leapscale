@@ -332,6 +332,7 @@ export default function JobCard({ operation, onSelect, onBack, workstation, hwId
                 forQuantity: selected?.for_quantity !== undefined && selected?.for_quantity !== null ? String(selected.for_quantity) : '',
                 operation: getOperationValue(operation),
                 status: 1,
+                employeeId: 'HR-EMP-00001',
                 netWeight: selected?.net_weight !== undefined && selected?.net_weight !== null ? String(selected.net_weight) : '',
                 plannedQuantity: selected?.planned_qty !== undefined && selected?.planned_qty !== null ? String(selected.planned_qty) : '',
                 unitPerBox: selected?.unit_per_box !== undefined && selected?.unit_per_box !== null ? String(selected.unit_per_box) : '',
