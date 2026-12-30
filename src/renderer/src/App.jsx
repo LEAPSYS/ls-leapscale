@@ -264,7 +264,7 @@ export default function App() {
 
         if (window.api?.onMangingStatus) {
             window.api.onMangingStatus((data) => {
-                console.log(data);
+                // console.log(data);
                 setMangingStatus(data);
             });
         }
