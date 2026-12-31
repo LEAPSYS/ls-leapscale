@@ -1,0 +1,85 @@
+name: Build & Release on Raspberry Pi
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: 'Target environment'
+        required: true
+        default: 'uat'
+        type: choice
+        options:
+          - uat
+          - prd
+      bump:
+        description: 'Version bump type'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - none
+
+jobs:
+  release-on-pi:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install sshpass
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass
+
+      - name: Run release-pi.sh on Raspberry Pi via SSH
+        env:
+          PI_HOST: ${{ secrets.PI_HOST }}
+          PI_PORT: ${{ secrets.PI_PORT || '22' }}
+          PI_USERNAME: ${{ secrets.PI_USERNAME }}
+          SSHPASS: ${{ secrets.PI_PASSWORD }}
+          TARGET_ENV: ${{ inputs.env }}
+          BUMP_TYPE: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PI_HOST}" ] || [ -z "${PI_USERNAME}" ] || [ -z "${SSHPASS}" ]; then
+            echo "ERROR: PI_HOST, PI_USERNAME, and PI_PASSWORD secrets must be configured." >&2
+            exit 1
+          fi
+
+          sshpass -e ssh \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=20 \
+            -p "${PI_PORT}" \
+            "${PI_USERNAME}@${PI_HOST}" \
+            "TARGET_ENV='${TARGET_ENV}' BUMP_TYPE='${BUMP_TYPE}' bash -lc '
+              set -euo pipefail
+              [ -s \"\$HOME/.nvm/nvm.sh\" ] && . \"\$HOME/.nvm/nvm.sh\"
+              export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"
+
+              if [ -d \"\$HOME/ls-leapscale/.git\" ]; then
+                REPO_DIR=\"\$HOME/ls-leapscale\"
+              elif [ -d \"\$HOME/GitHub/ls-leapscale/.git\" ]; then
+                REPO_DIR=\"\$HOME/GitHub/ls-leapscale\"
+              else
+                git clone https://github.com/LEAPSYS/ls-leapscale.git \"\$HOME/ls-leapscale\"
+                REPO_DIR=\"\$HOME/ls-leapscale\"
+              fi
+
+              cd \"\$REPO_DIR\"
+              echo \"Using repo directory: \$REPO_DIR\"
+
+              git checkout -- .env 2>/dev/null || true
+              git fetch origin
+              git checkout master
+              git pull --ff-only origin master
+
+              chmod +x ./release-pi.sh
+              ./release-pi.sh --env \"\$TARGET_ENV\" --bump \"\$BUMP_TYPE\"
+            '"
+      - name: Cleanup
+        if: always()
+        run: echo "Raspberry Pi build finished."
